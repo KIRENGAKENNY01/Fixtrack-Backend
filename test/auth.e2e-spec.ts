@@ -74,7 +74,7 @@ describe('Authentication & user management (e2e)', () => {
         lastName: 'Admin',
         email: SUPER_ADMIN_EMAIL,
         password: await hashPassword(SUPER_ADMIN_PASSWORD, 4),
-        role: UserRole.SUPER_ADMIN,
+        role: UserRole.ADMIN,
         status: UserStatus.ACTIVE,
       },
       select: { id: true, email: true, role: true },
@@ -127,7 +127,7 @@ describe('Authentication & user management (e2e)', () => {
   it('rejects an attempt to choose a privileged role at registration', async () => {
     await http()
       .post('/auth/register')
-      .send({ ...registration, role: UserRole.SUPER_ADMIN })
+      .send({ ...registration, role: UserRole.ADMIN })
       .expect(400);
   });
 
@@ -338,7 +338,7 @@ describe('Authentication & user management (e2e)', () => {
         lastName: 'Admin',
         email: 'eve@fixtrack.test',
         password: 'Adm1n!Passw0rd',
-        role: UserRole.SUPER_ADMIN,
+        role: UserRole.ADMIN,
       })
       .expect(403);
 

@@ -13,7 +13,6 @@ datasource db {
 }
 
 enum UserRole {
-  SUPER_ADMIN
   ADMIN
   FACILITY_MANAGER
   TECHNICIAN
@@ -27,30 +26,260 @@ enum UserStatus {
   PENDING_VERIFICATION
 }
 
+enum MaintenanceCategory {
+  ELECTRICAL
+  PLUMBING
+  HVAC
+  STRUCTURAL
+  FURNITURE
+  CLEANING
+  IT_EQUIPMENT
+  OTHER
+}
+
+enum MaintenancePriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+/// OPEN → IN_PROGRESS → RESOLVED → CLOSED, with ON_HOLD as the paused state.
+/// The allowed transitions are enforced in the service, not by the database.
+enum MaintenanceStatus {
+  OPEN
+  IN_PROGRESS
+  ON_HOLD
+  RESOLVED
+  CLOSED
+}
+
+/// PENDING → ASSIGNED → IN_PROGRESS → WAITING_FOR_REVIEW → COMPLETED, with
+/// ON_HOLD as the paused state and CANCELLED as the manager's exit. A review
+/// may send the job back to IN_PROGRESS. The allowed transitions are enforced
+/// in the service, not by the database.
+enum WorkOrderStatus {
+  PENDING
+  ASSIGNED
+  IN_PROGRESS
+  ON_HOLD
+  WAITING_FOR_REVIEW
+  COMPLETED
+  CANCELLED
+}
+
+/// The facility manager's decision on a technician's completion submission.
+enum WorkOrderReviewDecision {
+  APPROVED
+  CHANGES_REQUESTED
+}
+
+/// What a notification is about. The value is the domain fact, not the
+/// channel: one notification can go out in-app and by email.
+enum NotificationType {
+  WORK_ORDER_ASSIGNED
+  WORK_ORDER_REASSIGNED
+  WORK_ORDER_CANCELLED
+  WORK_ORDER_DETAILS_UPDATED
+  WORK_ORDER_ACCEPTED
+  WORK_ORDER_STARTED
+  WORK_ORDER_ON_HOLD
+  WORK_ORDER_RESUMED
+  WORK_ORDER_SUBMITTED
+  WORK_ORDER_CHANGES_REQUESTED
+  WORK_ORDER_COMPLETED
+  WORK_ORDER_DEADLINE_APPROACHING
+  WORK_ORDER_OVERDUE
+  MAINTENANCE_REQUEST_RECEIVED
+  MAINTENANCE_REQUEST_APPROVED
+  MAINTENANCE_REQUEST_REJECTED
+  MAINTENANCE_REQUEST_ASSIGNED
+  MAINTENANCE_REQUEST_RESOLVED
+  MAINTENANCE_REQUEST_CLOSED
+  MAINTENANCE_REQUEST_INFO_REQUIRED
+}
+
+/// A delivery channel. SMS and PUSH are reserved: the pipeline already accepts
+/// them, a provider implementation is all that is missing.
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+}
+
+/// One row per delivery attempt series for a notification and channel.
+enum NotificationDeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+/// Lifecycle of a stored domain event before its notifications are written.
+enum OutboxEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+/// The business operation an audit row describes. One enum value per action a
+/// person can meaningfully perform, so a reviewer can filter ``show me every
+/// role change`` without parsing descriptions.
+enum ActivityAction {
+  USER_CREATED
+  USER_UPDATED
+  USER_DEACTIVATED
+  USER_REACTIVATED
+  USER_ROLE_CHANGED
+  USER_BUILDING_ASSIGNED
+  TECHNICIAN_CREATED
+  BUILDING_CREATED
+  BUILDING_MANAGER_ASSIGNED
+  BUILDING_MANAGER_REASSIGNED
+  MAINTENANCE_REQUEST_CREATED
+  MAINTENANCE_REQUEST_UPDATED
+  MAINTENANCE_REQUEST_APPROVED
+  MAINTENANCE_REQUEST_REJECTED
+  MAINTENANCE_REQUEST_ASSIGNED
+  MAINTENANCE_REQUEST_STATUS_CHANGED
+  MAINTENANCE_REQUEST_RESOLVED
+  MAINTENANCE_REQUEST_CLOSED
+  WORK_ORDER_CREATED
+  WORK_ORDER_UPDATED
+  WORK_ORDER_TECHNICIAN_ASSIGNED
+  WORK_ORDER_TECHNICIAN_REASSIGNED
+  WORK_ORDER_ACCEPTED
+  WORK_ORDER_STARTED
+  WORK_ORDER_ON_HOLD
+  WORK_ORDER_RESUMED
+  WORK_ORDER_SUBMITTED
+  WORK_ORDER_REVIEW_APPROVED
+  WORK_ORDER_CHANGES_REQUESTED
+  WORK_ORDER_COMPLETED
+  WORK_ORDER_CANCELLED
+  WORK_ORDER_DEADLINE_CHANGED
+  AUTH_REGISTERED
+  AUTH_LOGIN_SUCCEEDED
+  AUTH_LOGIN_FAILED
+  AUTH_LOGOUT
+  AUTH_PASSWORD_CHANGED
+}
+
+/// The kind of record an audit row is about. Authentication events point at
+/// the USER account they concern.
+enum ActivityEntityType {
+  USER
+  BUILDING
+  MAINTENANCE_REQUEST
+  WORK_ORDER
+}
+
+/// A building whose occupants report maintenance problems. Building
+/// administration (CRUD, transfers) belongs to a later module; Module 2 only
+/// needs the entity to scope requests and their authorization.
+model Building {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(150)
+  code      String   @unique @db.VarChar(20)
+  address   String?  @db.VarChar(255)
+  /// The FACILITY_MANAGER responsible for this building. Set by an
+  /// administrator; it is the source of truth for the manager's scope.
+  managerId String?  @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  /// Staff and requesters whose home building this is.
+  members             User[]               @relation("BuildingMembers")
+  /// The facility manager who runs this building.
+  manager             User?                @relation("BuildingManager", fields: [managerId], references: [id], onDelete: SetNull)
+  maintenanceRequests MaintenanceRequest[]
+  workOrders          WorkOrder[]
+  activityLogs        ActivityLog[]
+
+  @@index([managerId])
+  @@map("buildings")
+}
+
 /// A FixTrack account. `password` always holds a bcrypt hash.
 model User {
-  id             String     @id @default(uuid()) @db.Uuid
-  firstName      String     @db.VarChar(100)
-  lastName       String     @db.VarChar(100)
-  email          String     @unique @db.VarChar(255)
-  password       String     @db.VarChar(255)
-  phoneNumber    String?    @db.VarChar(32)
-  role           UserRole   @default(REQUESTER)
-  status         UserStatus @default(ACTIVE)
-  profileImage   String?    @db.VarChar(2048)
-  emailVerified  Boolean    @default(false)
-  lastLoginAt    DateTime?  @db.Timestamptz(3)
+  id              String     @id @default(uuid()) @db.Uuid
+  firstName       String     @db.VarChar(100)
+  lastName        String     @db.VarChar(100)
+  email           String     @unique @db.VarChar(255)
+  password        String     @db.VarChar(255)
+  phoneNumber     String?    @db.VarChar(32)
+  role            UserRole   @default(REQUESTER)
+  status          UserStatus @default(ACTIVE)
+  /// The building a REQUESTER belongs to, or the one a FACILITY_MANAGER runs.
+  /// Null for ADMIN/SUPER_ADMIN, whose scope is the whole organisation.
+  buildingId      String?    @db.Uuid
+  profileImage    String?    @db.VarChar(2048)
+  /// Provider-side object key of the uploaded photo.
+  profileImageKey String?    @db.VarChar(512)
+  emailVerified   Boolean    @default(false)
+  lastLoginAt     DateTime?  @db.Timestamptz(3)
   /// Set when the account is soft-deleted; never returned to clients.
-  deletedAt      DateTime?  @db.Timestamptz(3)
-  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+  deletedAt       DateTime?  @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 
-  refreshTokens RefreshToken[]
+  refreshTokens          RefreshToken[]
+  emailVerificationCodes EmailVerificationCode[]
+
+  /// Buildings this account is the FACILITY_MANAGER of.
+  managedBuildings            Building[]                  @relation("BuildingManager")
+  building                    Building?                   @relation("BuildingMembers", fields: [buildingId], references: [id], onDelete: SetNull)
+  createdMaintenanceRequests  MaintenanceRequest[]        @relation("RequestCreator")
+  assignedMaintenanceRequests MaintenanceRequest[]        @relation("RequestAssignee")
+  /// Replies this account wrote on maintenance requests.
+  requestComments             MaintenanceRequestComment[] @relation("RequestCommentAuthor")
+  /// Work orders this technician is assigned to.
+  assignedWorkOrders          WorkOrder[]                 @relation("WorkOrderTechnician")
+  /// Work orders this manager or administrator created and assigned.
+  createdWorkOrders           WorkOrder[]                 @relation("WorkOrderAssigner")
+  /// Work orders this manager placed on hold.
+  heldWorkOrders              WorkOrder[]                 @relation("WorkOrderHolder")
+  /// Completion submissions this technician wrote.
+  workOrderSubmissions        WorkOrderSubmission[]       @relation("WorkOrderSubmissionAuthor")
+  /// Completion reviews this manager decided.
+  workOrderReviews            WorkOrderReview[]           @relation("WorkOrderReviewReviewer")
+  /// Hold requests this technician raised.
+  requestedHoldRequests       WorkOrderHoldRequest[]      @relation("WorkOrderHoldRequester")
+  /// Hold requests this manager decided.
+  decidedHoldRequests         WorkOrderHoldRequest[]      @relation("WorkOrderHoldDecider")
+  /// Notifications addressed to this account. Deleting the account removes them.
+  notifications               Notification[]              @relation("NotificationRecipient")
+  /// Per-type channel choices; a missing row means "all channels on".
+  notificationPreferences     NotificationPreference[]    @relation("NotificationPreferences")
+  /// Audit rows this account performed. Kept even if the row's actorId is
+  /// cleared: the audit table also stores a snapshot of the actor.
+  activityLogs                ActivityLog[]               @relation("ActivityLogActor")
 
   @@index([role, status])
   @@index([status, createdAt])
   @@index([deletedAt])
+  @@index([buildingId])
   @@map("users")
+}
+
+/// Short-lived, single-use codes issued during requester email verification.
+model EmailVerificationCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  codeHash   String    @db.VarChar(64)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  attempts   Int       @default(0)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("email_verification_codes")
 }
 
 /// One row per issued refresh token. Only the SHA-256 hash is stored, so a
@@ -72,4 +301,389 @@ model RefreshToken {
   @@index([userId, revokedAt])
   @@index([expiresAt])
   @@map("refresh_tokens")
+}
+
+/// A repair reported by a building occupant or manager.
+model MaintenanceRequest {
+  id                   String              @id @default(uuid()) @db.Uuid
+  title                String              @db.VarChar(150)
+  description          String              @db.Text
+  category             MaintenanceCategory
+  priority             MaintenancePriority @default(MEDIUM)
+  status               MaintenanceStatus   @default(OPEN)
+  createdById          String              @db.Uuid
+  buildingId           String              @db.Uuid
+  /// Null until a manager assigns a technician to the request. That is the
+  /// request's own triage; the job a technician executes is a WorkOrder.
+  assignedTechnicianId String?             @db.Uuid
+  createdAt            DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime            @updatedAt @db.Timestamptz(3)
+
+  createdBy          User                        @relation("RequestCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  building           Building                    @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  assignedTechnician User?                       @relation("RequestAssignee", fields: [assignedTechnicianId], references: [id], onDelete: SetNull)
+  images             MaintenanceImage[]
+  /// Two-way conversation between the requester and the facility manager.
+  comments           MaintenanceRequestComment[]
+  workOrders         WorkOrder[]
+
+  @@index([status, priority])
+  @@index([buildingId, status])
+  @@index([buildingId, createdAt])
+  @@index([createdById, createdAt])
+  @@index([assignedTechnicianId, status])
+  @@index([category])
+  @@index([createdAt])
+  @@map("maintenance_requests")
+}
+
+/// An image attached to a request. The binary lives in the storage provider;
+/// the row keeps only the URL, the storage key and the file metadata.
+model MaintenanceImage {
+  id               String   @id @default(uuid()) @db.Uuid
+  /// Public API path returned to clients — never a filesystem path.
+  imageUrl         String   @db.VarChar(2048)
+  /// Provider-side object key (a filename today, an S3 key later).
+  storageKey       String   @db.VarChar(512)
+  originalFilename String   @db.VarChar(255)
+  mimeType         String   @db.VarChar(100)
+  fileSize         Int
+  requestId        String   @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  request MaintenanceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@map("maintenance_images")
+}
+
+/// A photo attached to a work order (before/after evidence). The binary lives
+/// in the storage provider; the row keeps only the URL and file metadata.
+model WorkOrderImage {
+  id               String   @id @default(uuid()) @db.Uuid
+  /// Public API path returned to clients — never a filesystem path.
+  imageUrl         String   @db.VarChar(2048)
+  storageKey       String   @db.VarChar(512)
+  originalFilename String   @db.VarChar(255)
+  mimeType         String   @db.VarChar(100)
+  fileSize         Int
+  workOrderId      String   @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  @@index([workOrderId])
+  @@map("work_order_images")
+}
+
+/// A reply on a maintenance request. The facility manager uses it to answer
+/// the requester (and ask for more detail); the requester can answer back.
+/// Replies are append-only in the API: there is no edit or delete route.
+model MaintenanceRequestComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  requestId String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String   @db.Text
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  request MaintenanceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  author  User               @relation("RequestCommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+  @@map("maintenance_request_comments")
+}
+
+/// The concrete job a technician executes, created from a maintenance request.
+/// A request may have several work orders over its life (for example after one
+/// is cancelled), but only one may be active at a time — the service enforces
+/// that inside a transaction that locks the request row.
+model WorkOrder {
+  id                   String              @id @default(uuid()) @db.Uuid
+  maintenanceRequestId String              @db.Uuid
+  buildingId           String              @db.Uuid
+  /// Null until a facility manager assigns the job.
+  technicianId         String?             @db.Uuid
+  /// The facility manager (or administrator) who created the work order.
+  assignedById         String              @db.Uuid
+  title                String              @db.VarChar(150)
+  description          String              @db.Text
+  instructions         String?             @db.Text
+  priority             MaintenancePriority @default(MEDIUM)
+  status               WorkOrderStatus     @default(PENDING)
+  scheduledStartDate   DateTime?           @db.Timestamptz(3)
+  deadline             DateTime?           @db.Timestamptz(3)
+  acceptedAt           DateTime?           @db.Timestamptz(3)
+  startedAt            DateTime?           @db.Timestamptz(3)
+  completedAt          DateTime?           @db.Timestamptz(3)
+  completionNotes      String?             @db.Text
+  /// Why the job is blocked, while the status is ON_HOLD.
+  holdReason           String?             @db.Text
+  /// The manager who placed the work order on hold, and when.
+  heldById             String?             @db.Uuid
+  heldAt               DateTime?           @db.Timestamptz(3)
+  /// The status to return to when an ON_HOLD work order resumes.
+  resumeStatus         WorkOrderStatus?
+  /// The manager's notes on the approved completion.
+  reviewNotes          String?             @db.Text
+  /// When a manager last approved the work.
+  reviewedAt           DateTime?           @db.Timestamptz(3)
+  /// Why a facility manager cancelled the work order.
+  cancellationReason   String?             @db.Text
+  createdAt            DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime            @updatedAt @db.Timestamptz(3)
+
+  maintenanceRequest MaintenanceRequest    @relation(fields: [maintenanceRequestId], references: [id], onDelete: Restrict)
+  building           Building              @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  technician         User?                 @relation("WorkOrderTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  assignedBy         User                  @relation("WorkOrderAssigner", fields: [assignedById], references: [id], onDelete: Restrict)
+  heldBy             User?                 @relation("WorkOrderHolder", fields: [heldById], references: [id], onDelete: SetNull)
+  /// Evidence photos uploaded by the technician or the facility manager.
+  images             WorkOrderImage[]
+  /// Completion submissions, oldest first. Kept as history on every resubmit.
+  submissions        WorkOrderSubmission[]
+  /// The review decisions recorded against those submissions.
+  reviews            WorkOrderReview[]
+
+  /// Hold requests raised by the technician, pending facility manager decision.
+  holdRequests WorkOrderHoldRequest[]
+
+  @@index([maintenanceRequestId, status])
+  @@index([buildingId, status])
+  @@index([buildingId, createdAt])
+  @@index([technicianId, status])
+  @@index([technicianId, createdAt])
+  @@index([status, deadline])
+  @@index([deadline])
+  @@index([createdAt])
+  @@index([completedAt])
+  @@map("work_orders")
+}
+
+/// One completion submission by the technician. A work order has many of them
+/// when the manager asks for improvements; earlier evidence is never
+/// overwritten.
+model WorkOrderSubmission {
+  id          String   @id @default(uuid()) @db.Uuid
+  workOrderId String   @db.Uuid
+  authorId    String   @db.Uuid
+  title       String   @db.VarChar(150)
+  description String   @db.Text
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  workOrder WorkOrder                  @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  author    User                       @relation("WorkOrderSubmissionAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  images    WorkOrderSubmissionImage[]
+  reviews   WorkOrderReview[]
+
+  @@index([workOrderId, createdAt])
+  @@map("work_order_submissions")
+}
+
+/// Evidence attached to one submission. Mirrors WorkOrderImage: the binary
+/// lives in the storage provider, the row keeps the URL and metadata.
+model WorkOrderSubmissionImage {
+  id               String   @id @default(uuid()) @db.Uuid
+  submissionId     String   @db.Uuid
+  imageUrl         String   @db.VarChar(2048)
+  storageKey       String   @db.VarChar(512)
+  originalFilename String   @db.VarChar(255)
+  mimeType         String   @db.VarChar(100)
+  fileSize         Int
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  submission WorkOrderSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("work_order_submission_images")
+}
+
+/// The manager's decision on a submission, with the notes the technician
+/// needs: approval notes or the improvements requested.
+model WorkOrderReview {
+  id           String                  @id @default(uuid()) @db.Uuid
+  workOrderId  String                  @db.Uuid
+  submissionId String                  @db.Uuid
+  reviewerId   String                  @db.Uuid
+  decision     WorkOrderReviewDecision
+  notes        String                  @db.Text
+  createdAt    DateTime                @default(now()) @db.Timestamptz(3)
+
+  workOrder  WorkOrder           @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  submission WorkOrderSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewer   User                @relation("WorkOrderReviewReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([workOrderId, createdAt])
+  @@map("work_order_reviews")
+}
+
+/// A technician's request to put a work order on hold, awaiting the facility
+/// manager's approval or rejection.
+enum WorkOrderHoldRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model WorkOrderHoldRequest {
+  id            String                     @id @default(uuid()) @db.Uuid
+  workOrderId   String                     @db.Uuid
+  requestedById String                     @db.Uuid
+  reason        String                     @db.Text
+  status        WorkOrderHoldRequestStatus @default(PENDING)
+  decidedById   String?                    @db.Uuid
+  decisionNotes String?                    @db.Text
+  decidedAt     DateTime?                  @db.Timestamptz(3)
+  createdAt     DateTime                   @default(now()) @db.Timestamptz(3)
+
+  workOrder   WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  requestedBy User      @relation("WorkOrderHoldRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy   User?     @relation("WorkOrderHoldDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([workOrderId, createdAt])
+  @@index([status])
+  @@map("work_order_hold_requests")
+}
+
+/// An append-only audit row: who did what, to which record, when, in which
+/// building, and the values before and after.
+///
+/// The actor is a nullable reference so deleting an account can never cascade
+/// away history, and actorEmail/actorName/actorRole keep the identity readable
+/// once the reference is gone. The application only ever inserts rows; a
+/// database trigger rejects UPDATE and DELETE.
+model ActivityLog {
+  id             String             @id @default(uuid()) @db.Uuid
+  /// The account that performed the action. Null for anonymous events such as
+  /// a sign-in attempt with an unknown email.
+  actorId        String?            @db.Uuid
+  /// Snapshot of the actor at the time of the action.
+  actorEmail     String?            @db.VarChar(255)
+  actorName      String?            @db.VarChar(200)
+  actorRole      UserRole?
+  action         ActivityAction
+  entityType     ActivityEntityType
+  /// Null only when the affected record cannot be identified (an unknown-email
+  /// sign-in attempt).
+  entityId       String?            @db.Uuid
+  /// The building the operation belongs to; null for organisation-level events
+  /// such as creating a building or an account with no home building.
+  buildingId     String?            @db.Uuid
+  description    String             @db.VarChar(500)
+  /// Only the fields that changed, redacted and truncated.
+  previousValues Json?
+  newValues      Json?
+  /// Context that is not a field change: reasons, changed field names, the
+  /// source of an authentication event.
+  metadata       Json?
+  ipAddress      String?            @db.VarChar(45)
+  userAgent      String?            @db.VarChar(512)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  actor    User?     @relation("ActivityLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+  building Building? @relation(fields: [buildingId], references: [id], onDelete: SetNull)
+
+  /// The list screen sorts by createdAt and narrows by one of the filters.
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([buildingId, createdAt])
+  @@index([action, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@map("activity_logs")
+}
+
+/// A notification addressed to exactly one account. The in-app copy lives here;
+/// every channel it went out on is tracked in NotificationDelivery, so a failed
+/// email does not hide the notification from the user.
+model Notification {
+  id          String                @id @default(uuid()) @db.Uuid
+  recipientId String                @db.Uuid
+  type        NotificationType
+  /// The channels this notification was created for (in-app plus email today).
+  channels    NotificationChannel[]
+  title       String                @db.VarChar(150)
+  message     String                @db.Text
+  isRead      Boolean               @default(false)
+  readAt      DateTime?             @db.Timestamptz(3)
+  /// Safe references only: ids and API paths, never tokens or private details.
+  metadata    Json?
+  /// Idempotency key: the source event, the recipient and the type. Two
+  /// dispatches of the same event cannot create two notifications.
+  dedupeKey   String                @unique @db.VarChar(200)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+
+  recipient  User                   @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([recipientId, isRead, createdAt])
+  @@index([recipientId, createdAt])
+  @@index([type, createdAt])
+  @@map("notifications")
+}
+
+/// The delivery state of one notification on one channel. Retry state is
+/// persisted here rather than in Redis, so a queue restart cannot lose a
+/// notification and every driver retries identically.
+model NotificationDelivery {
+  id             String                     @id @default(uuid()) @db.Uuid
+  notificationId String                     @db.Uuid
+  channel        NotificationChannel
+  status         NotificationDeliveryStatus @default(PENDING)
+  attempts       Int                        @default(0)
+  maxAttempts    Int                        @default(5)
+  /// Why the last attempt failed; cleared on success.
+  lastError      String?                    @db.Text
+  /// When the next attempt becomes due (exponential backoff).
+  nextAttemptAt  DateTime                   @default(now()) @db.Timestamptz(3)
+  lastAttemptAt  DateTime?                  @db.Timestamptz(3)
+  sentAt         DateTime?                  @db.Timestamptz(3)
+  createdAt      DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                   @updatedAt @db.Timestamptz(3)
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, channel])
+  @@index([status, nextAttemptAt])
+  @@map("notification_deliveries")
+}
+
+/// A user's channel choice for one notification type. No row means the default
+/// (in-app and email both on), so a new notification type needs no backfill.
+model NotificationPreference {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  inApp     Boolean          @default(true)
+  email     Boolean          @default(true)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @db.Timestamptz(3)
+
+  user User @relation("NotificationPreferences", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@map("notification_preferences")
+}
+
+/// Transactional outbox. A business write and the event it implies are stored
+/// in the same transaction, so a crash after the commit still leaves the event
+/// to be dispatched instead of losing the notification.
+model OutboxEvent {
+  id            String            @id @default(uuid()) @db.Uuid
+  /// Dotted event name, for example `work-order.assigned`.
+  type          String            @db.VarChar(80)
+  aggregateType String            @db.VarChar(40)
+  aggregateId   String            @db.Uuid
+  /// References only: the handlers load the current row themselves.
+  payload       Json
+  status        OutboxEventStatus @default(PENDING)
+  attempts      Int               @default(0)
+  lastError     String?           @db.Text
+  /// Set by time-driven publishers (overdue, deadline) so one deadline cannot
+  /// produce two events. Null for events caused by a single user action.
+  dedupeKey     String?           @unique @db.VarChar(200)
+  occurredAt    DateTime          @default(now()) @db.Timestamptz(3)
+  processedAt   DateTime?         @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([status, occurredAt])
+  @@map("outbox_events")
 }

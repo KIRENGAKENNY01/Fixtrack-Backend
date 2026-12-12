@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   UnauthorizedException,
@@ -8,6 +9,8 @@ import { JwtService } from '@nestjs/jwt';
 import { Test, type TestingModule } from '@nestjs/testing';
 import bcrypt from 'bcrypt';
 import type { Prisma } from '../generated/prisma/client.js';
+import { AuditLogService } from '../activity-logs/audit-log.service.js';
+import { ActivityAction } from '../common/enums/activity-action.enum.js';
 import { UserRole } from '../common/enums/user-role.enum.js';
 import { UserStatus } from '../common/enums/user-status.enum.js';
 import { toPublicUser } from '../common/prisma/user-select.js';
@@ -36,11 +39,16 @@ function createPrismaMock() {
       create: vi.fn(),
       update: vi.fn(),
     },
+    building: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+    },
     refreshToken: {
       create: vi.fn(),
       findUnique: vi.fn(),
       updateMany: vi.fn(),
     },
+    activityLog: { create: vi.fn() },
     $transaction: vi.fn(),
   };
 
@@ -62,6 +70,11 @@ describe('AuthService', () => {
     findActiveById: ReturnType<typeof vi.fn>;
   };
   let jwtService: { signAsync: ReturnType<typeof vi.fn> };
+  let audit: {
+    prepare: ReturnType<typeof vi.fn>;
+    record: ReturnType<typeof vi.fn>;
+    recordBestEffort: ReturnType<typeof vi.fn>;
+  };
 
   let hashedPassword: string;
 
@@ -72,9 +85,11 @@ describe('AuthService', () => {
     email: 'amara@example.com',
     password: hashedPassword,
     phoneNumber: null,
+    buildingId: null,
     role: UserRole.REQUESTER,
     status: UserStatus.ACTIVE,
     profileImage: null,
+    profileImageKey: null,
     emailVerified: false,
     lastLoginAt: null,
     deletedAt: null,
@@ -95,6 +110,11 @@ describe('AuthService', () => {
       findActiveById: vi.fn(),
     };
     jwtService = { signAsync: vi.fn().mockResolvedValue('signed-access-token') };
+    audit = {
+      prepare: vi.fn((input: Record<string, unknown>) => ({ ...input })),
+      record: vi.fn(),
+      recordBestEffort: vi.fn(),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -109,10 +129,46 @@ describe('AuthService', () => {
           },
         },
         { provide: UsersService, useValue: usersService },
+        { provide: AuditLogService, useValue: audit },
       ],
     }).compile();
 
     service = module.get<AuthService>(AuthService);
+  });
+
+  describe('authentication audit', () => {
+    it('records a successful sign-in against the account', async () => {
+      usersService.findByEmailWithPassword.mockResolvedValue(buildUser());
+      prisma.user.update.mockResolvedValue(buildUser());
+      prisma.refreshToken.create.mockResolvedValue({});
+
+      await service.login({ email: 'amara@example.com', password: 'Str0ng!Passw0rd' });
+
+      expect(audit.recordBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: ActivityAction.AUTH_LOGIN_SUCCEEDED,
+          entityId: buildUser().id,
+        }),
+      );
+    });
+
+    it('records a failed sign-in with the attempted email but no actor', async () => {
+      usersService.findByEmailWithPassword.mockResolvedValue(null);
+
+      await expect(
+        service.login({ email: 'ghost@example.com', password: 'Wr0ng!Passw0rd' }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      const event = audit.recordBestEffort.mock.calls[0][0];
+      expect(event).toMatchObject({
+        action: ActivityAction.AUTH_LOGIN_FAILED,
+        actor: null,
+        entityId: null,
+        actorSnapshot: { email: 'ghost@example.com' },
+        metadata: { reason: 'UNKNOWN_EMAIL' },
+      });
+      expect(JSON.stringify(event)).not.toContain('Wr0ng!Passw0rd');
+    });
   });
 
   describe('register', () => {
@@ -167,6 +223,63 @@ describe('AuthService', () => {
       ).rejects.toBeInstanceOf(ConflictException);
 
       expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('places the account in the building chosen by name', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.building.findFirst.mockResolvedValue({ id: 'building-id' });
+      prisma.user.create.mockResolvedValue(
+        toPublicUser(buildUser({ buildingId: 'building-id' })),
+      );
+
+      await service.register({
+        firstName: 'Amara',
+        lastName: 'Nkosi',
+        email: 'amara@example.com',
+        password: 'Str0ng!Passw0rd',
+        buildingName: '  Maple Tower  ',
+      });
+
+      expect(prisma.building.findFirst).toHaveBeenCalledWith({
+        where: { name: { equals: 'Maple Tower', mode: 'insensitive' } },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(prisma.user.create.mock.calls[0][0].data.buildingId).toBe(
+        'building-id',
+      );
+    });
+
+    it('rejects a building name that does not exist', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.building.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.register({
+          firstName: 'Amara',
+          lastName: 'Nkosi',
+          email: 'amara@example.com',
+          password: 'Str0ng!Passw0rd',
+          buildingName: 'Atlantis',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('leaves the account without a building when none is chosen', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue(toPublicUser(buildUser()));
+
+      await service.register({
+        firstName: 'Amara',
+        lastName: 'Nkosi',
+        email: 'amara@example.com',
+        password: 'Str0ng!Passw0rd',
+      });
+
+      expect(prisma.building.findFirst).not.toHaveBeenCalled();
+      expect(prisma.user.create.mock.calls[0][0].data.buildingId).toBeNull();
     });
 
     it('maps a unique-constraint race to a conflict', async () => {

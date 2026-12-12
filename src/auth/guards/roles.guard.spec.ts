@@ -37,7 +37,7 @@ describe('RolesGuard', () => {
 
   it('allows a role listed on the route', () => {
     const reflector = {
-      getAllAndOverride: vi.fn().mockReturnValue([UserRole.ADMIN, UserRole.SUPER_ADMIN]),
+      getAllAndOverride: vi.fn().mockReturnValue([UserRole.ADMIN]),
     };
     const guard = new RolesGuard(reflector as unknown as Reflector);
 

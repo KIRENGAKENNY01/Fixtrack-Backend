@@ -24,6 +24,9 @@ export class PublicUserDto {
   @ApiProperty({ enum: Object.values(UserStatus), example: UserStatus.ACTIVE })
   status!: UserStatus;
 
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  buildingId!: string | null;
+
   @ApiPropertyOptional({ nullable: true })
   profileImage!: string | null;
 

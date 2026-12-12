@@ -50,6 +50,18 @@ export class RegisterDto {
   })
   password!: string;
 
+  @ApiPropertyOptional({
+    example: 'Maple Tower',
+    nullable: true,
+    description:
+      'Name of the building the account belongs to, as returned by GET /auth/buildings. Omit it when the facility manager has not placed the account in a building yet.',
+  })
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsString()
+  @Length(1, 150)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  buildingName?: string | null;
+
   @ApiPropertyOptional({ example: '+27821234567', nullable: true })
   @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsString()

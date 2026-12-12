@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional } from 'class-validator';
+import { IsEnum, IsOptional, IsUUID } from 'class-validator';
 import { RegisterDto } from '../../auth/dto/register.dto.js';
 import { UserRole } from '../../common/enums/user-role.enum.js';
 import { UserStatus } from '../../common/enums/user-status.enum.js';
@@ -24,4 +24,14 @@ export class CreateUserDto extends RegisterDto {
   @IsOptional()
   @IsEnum(UserStatus)
   status?: UserStatus;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Building the account belongs to. Required for a REQUESTER to submit requests and for a FACILITY_MANAGER to manage one. Administrators may choose any building; a facility manager may only add accounts to the building they manage.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  buildingId?: string | null;
 }

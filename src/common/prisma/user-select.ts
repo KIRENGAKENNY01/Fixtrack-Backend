@@ -13,6 +13,7 @@ export const publicUserSelect = {
   phoneNumber: true,
   role: true,
   status: true,
+  buildingId: true,
   profileImage: true,
   emailVerified: true,
   lastLoginAt: true,

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,7 +11,20 @@ import {
   Patch,
   Post,
   Query,
+  Res,
+  StreamableFile,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import type { Response } from 'express';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  isAllowedImageMimeType,
+  MAX_IMAGE_BYTES,
+  type UploadedImageFile,
+} from '../common/storage/image-upload.util.js';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -23,6 +37,8 @@ import {
   ApiOperation,
   ApiParam,
   ApiTags,
+  ApiConsumes,
+  ApiBody,
 } from '@nestjs/swagger';
 import { UserRole } from '../common/enums/user-role.enum.js';
 import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface.js';
@@ -45,11 +61,11 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.FACILITY_MANAGER)
+  @Roles(UserRole.ADMIN, UserRole.FACILITY_MANAGER)
   @ApiOperation({
     summary: 'Create a user account',
     description:
-      'Administrators choose the role, within their own authority: ADMIN cannot create SUPER_ADMIN or ADMIN accounts, FACILITY_MANAGER only TECHNICIAN and REQUESTER.',
+      'Administrators choose the role, within their own authority: ADMIN cannot create another ADMIN account, FACILITY_MANAGER only TECHNICIAN and REQUESTER.',
   })
   @ApiCreatedResponse({ description: 'The created account.', type: PublicUserDto })
   @ApiBadRequestResponse({ description: 'Validation failed.' })
@@ -63,7 +79,7 @@ export class UsersController {
   }
 
   @Get()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.FACILITY_MANAGER)
+  @Roles(UserRole.ADMIN, UserRole.FACILITY_MANAGER)
   @ApiOperation({
     summary: 'List users',
     description:
@@ -112,6 +128,81 @@ export class UsersController {
     return this.usersService.update(id, dto, actor);
   }
 
+  @Post(':id/profile-image')
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(
+    FilesInterceptor('image', 1, {
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_IMAGE_BYTES, files: 1 },
+      fileFilter: (_request, file, callback) => {
+        if (!isAllowedImageMimeType(file.mimetype)) {
+          callback(
+            new BadRequestException(
+              `Unsupported image type: ${file.mimetype}. Allowed: ${ALLOWED_IMAGE_MIME_TYPES.join(', ')}`,
+            ),
+            false,
+          );
+          return;
+        }
+
+        callback(null, true);
+      },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['image'],
+      properties: {
+        image: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOperation({
+    summary: 'Upload your profile photo',
+    description:
+      'One JPEG, PNG or WebP image of at most 5 MB. Replaces the previous photo. Only the account owner may change their own photo.',
+  })
+  @ApiCreatedResponse({ description: 'The updated account.', type: PublicUserDto })
+  @ApiBadRequestResponse({ description: 'Unsupported type, oversized file or no file supplied.' })
+  @ApiNotFoundResponse({ description: 'No such user.' })
+  @ApiForbiddenResponse({ description: 'The caller is changing someone else’s photo.' })
+  uploadProfileImage(
+    @Param('id', uuidParam) id: string,
+    @UploadedFiles() files: UploadedImageFile[],
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<PublicUserDto> {
+    return this.usersService.uploadProfileImage(id, files, actor);
+  }
+
+  @Get(':id/profile-image/content')
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOperation({
+    summary: 'Download a profile photo',
+    description: 'Authorised with the same rules as reading the account.',
+  })
+  @ApiOkResponse({ description: 'The image bytes.' })
+  @ApiNotFoundResponse({ description: 'No such user or no photo.' })
+  @ApiForbiddenResponse({ description: 'The caller may not view this account.' })
+  async downloadProfileImage(
+    @Param('id', uuidParam) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
+    const file = await this.usersService.openProfileImage(id, actor);
+
+    response.set({
+      'Content-Type': file.mimeType,
+      'Content-Length': String(file.size),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=60',
+    });
+
+    return new StreamableFile(file.stream);
+  }
+
   @Patch(':id/password')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -133,15 +224,15 @@ export class UsersController {
   }
 
   @Patch(':id/status')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @Roles(UserRole.ADMIN)
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOperation({
     summary: 'Change an account status',
     description:
-      'Activate, deactivate or suspend an account. Suspension and deactivation revoke every active session; the last active SUPER_ADMIN cannot be removed.',
+      'Activate, deactivate or suspend an account. Suspension and deactivation revoke every active session; the last active ADMIN cannot be removed.',
   })
   @ApiOkResponse({ description: 'The updated user.', type: PublicUserDto })
-  @ApiBadRequestResponse({ description: 'The last active SUPER_ADMIN cannot be deactivated.' })
+  @ApiBadRequestResponse({ description: 'The last active ADMIN cannot be deactivated.' })
   @ApiNotFoundResponse({ description: 'No such user.' })
   @ApiForbiddenResponse({ description: 'The caller may not manage this account.' })
   updateStatus(
@@ -153,16 +244,16 @@ export class UsersController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @Roles(UserRole.ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOperation({
     summary: 'Deactivate and delete a user',
     description:
-      'Soft deletion: the account is deactivated, marked deleted and its sessions are revoked. The last active SUPER_ADMIN cannot be deleted.',
+      'Soft deletion: the account is deactivated, marked deleted and its sessions are revoked. The last active ADMIN cannot be deleted.',
   })
   @ApiNoContentResponse({ description: 'The account was deleted.' })
-  @ApiBadRequestResponse({ description: 'The last active SUPER_ADMIN cannot be deleted.' })
+  @ApiBadRequestResponse({ description: 'The last active ADMIN cannot be deleted.' })
   @ApiNotFoundResponse({ description: 'No such user.' })
   @ApiForbiddenResponse({ description: 'The caller may not delete this account.' })
   remove(

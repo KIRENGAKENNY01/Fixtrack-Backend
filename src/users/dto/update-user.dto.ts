@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  IsUUID,
   Length,
   Matches,
   MaxLength,
@@ -63,4 +64,14 @@ export class UpdateUserDto {
   @IsOptional()
   @IsEnum(UserRole)
   role?: UserRole;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Building membership is administrative, never self-service: send null to unlink the account. Administrators may assign any building; a facility manager may only assign a building they manage.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  buildingId?: string | null;
 }

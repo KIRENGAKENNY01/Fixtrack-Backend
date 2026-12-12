@@ -19,6 +19,27 @@ describe('validateEnvironment', () => {
     expect(env.JWT_ACCESS_TOKEN_EXPIRATION).toBe('15m');
     expect(env.JWT_REFRESH_TOKEN_EXPIRATION).toBe('7d');
     expect(env.NODE_ENV).toBe('development');
+    expect(env.NOTIFICATIONS_WORKER_ENABLED).toBe(true);
+    expect(env.NOTIFICATIONS_WORKER_CONCURRENCY).toBe(5);
+  });
+
+  it('builds a TLS Redis URL from split Upstash TCP settings', () => {
+    const env = validateEnvironment({
+      ...required,
+      REDIS_HOST: 'example.upstash.io',
+      REDIS_PORT: '6380',
+      REDIS_USERNAME: 'default',
+      REDIS_PASSWORD: 'p@ss:word',
+      REDIS_TLS: 'true',
+    });
+
+    expect(env.REDIS_URL).toBe('rediss://default:p%40ss%3Aword@example.upstash.io:6380');
+  });
+
+  it('rejects partial split Redis configuration without a host', () => {
+    expect(() => validateEnvironment({ ...required, REDIS_PASSWORD: 'secret' })).toThrow(
+      /REDIS_HOST is required/,
+    );
   });
 
   it('stops startup when a required secret is missing', () => {

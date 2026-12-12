@@ -8,12 +8,25 @@ import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
 import bcrypt from 'bcrypt';
 import type { Prisma } from '../generated/prisma/client.js';
+import { AuditLogService } from '../activity-logs/audit-log.service.js';
+import { ActivityAction } from '../common/enums/activity-action.enum.js';
 import { UserRole } from '../common/enums/user-role.enum.js';
 import { UserStatus } from '../common/enums/user-status.enum.js';
 import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface.js';
 import { hashPassword } from '../common/utils/password.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { STORAGE_SERVICE } from '../common/storage/storage.interface.js';
 import { UsersService } from './users.service.js';
+
+function createAuditMock() {
+  return {
+    prepare: vi.fn((input: Record<string, unknown>) => ({ ...input })),
+    prepareMany: vi.fn((inputs: Record<string, unknown>[]) => inputs),
+    record: vi.fn(),
+    recordMany: vi.fn(),
+    recordBestEffort: vi.fn(),
+  };
+}
 
 function createPrismaMock() {
   const mock = {
@@ -27,6 +40,13 @@ function createPrismaMock() {
     },
     refreshToken: {
       updateMany: vi.fn(),
+    },
+    building: {
+      findUnique: vi.fn(),
+    },
+    activityLog: {
+      create: vi.fn(),
+      createMany: vi.fn(),
     },
     $transaction: vi.fn(),
   };
@@ -43,15 +63,12 @@ function createPrismaMock() {
 describe('UsersService', () => {
   let service: UsersService;
   let prisma: ReturnType<typeof createPrismaMock>;
+  let audit: ReturnType<typeof createAuditMock>;
   let hashedPassword: string;
 
-  const superAdmin: AuthenticatedUser = {
-    id: 'super-admin-id',
-    email: 'root@fixtrack.test',
-    firstName: 'Root',
-    lastName: 'Admin',
-    role: UserRole.SUPER_ADMIN,
-  };
+  const BUILDING_A = 'building-a';
+  const BUILDING_B = 'building-b';
+
   const admin: AuthenticatedUser = {
     id: 'admin-id',
     email: 'admin@fixtrack.test',
@@ -65,6 +82,15 @@ describe('UsersService', () => {
     firstName: 'Mo',
     lastName: 'Manager',
     role: UserRole.FACILITY_MANAGER,
+    buildingId: BUILDING_A,
+  };
+  const requester: AuthenticatedUser = {
+    id: 'requester-id',
+    email: 'rudo@fixtrack.test',
+    firstName: 'Rudo',
+    lastName: 'Chari',
+    role: UserRole.REQUESTER,
+    buildingId: BUILDING_A,
   };
   const technician: AuthenticatedUser = {
     id: 'technician-id',
@@ -81,9 +107,11 @@ describe('UsersService', () => {
     email: technician.email,
     password: hashedPassword,
     phoneNumber: null,
+    buildingId: null,
     role: UserRole.TECHNICIAN,
     status: UserStatus.ACTIVE,
     profileImage: null,
+    profileImageKey: null,
     emailVerified: false,
     lastLoginAt: null,
     deletedAt: null,
@@ -98,10 +126,12 @@ describe('UsersService', () => {
 
   beforeEach(async () => {
     prisma = createPrismaMock();
+    audit = createAuditMock();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsersService,
+        { provide: AuditLogService, useValue: audit },
         { provide: PrismaService, useValue: prisma },
         {
           provide: ConfigService,
@@ -109,6 +139,14 @@ describe('UsersService', () => {
             get: vi.fn((key: string) =>
               key === 'BCRYPT_SALT_ROUNDS' ? 4 : undefined,
             ),
+          },
+        },
+        {
+          provide: STORAGE_SERVICE,
+          useValue: {
+            save: vi.fn().mockResolvedValue({ key: 'photo.jpg', size: 10 }),
+            open: vi.fn().mockResolvedValue(null),
+            remove: vi.fn().mockResolvedValue(undefined),
           },
         },
       ],
@@ -165,7 +203,53 @@ describe('UsersService', () => {
             lastName: 'Two',
             email: 'root2@fixtrack.test',
             password: 'Str0ng!Passw0rd',
-            role: UserRole.SUPER_ADMIN,
+            role: UserRole.ADMIN,
+          },
+          manager,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('places a requester in the facility manager’s own building', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.building.findUnique.mockResolvedValue({ id: BUILDING_A });
+      prisma.user.create.mockResolvedValue(
+        buildUser({ role: UserRole.REQUESTER, buildingId: BUILDING_A }),
+      );
+
+      await service.create(
+        {
+          firstName: 'Rudo',
+          lastName: 'Chari',
+          email: 'rudo@fixtrack.test',
+          password: 'Str0ng!Passw0rd',
+          role: UserRole.REQUESTER,
+          buildingId: BUILDING_A,
+        },
+        manager,
+      );
+
+      expect(prisma.building.findUnique).toHaveBeenCalledWith({
+        where: { id: BUILDING_A },
+        select: { id: true },
+      });
+      expect(prisma.user.create.mock.calls[0][0].data.buildingId).toBe(BUILDING_A);
+    });
+
+    it('refuses a facility manager placing an account in another building', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.create(
+          {
+            firstName: 'Rudo',
+            lastName: 'Chari',
+            email: 'rudo@fixtrack.test',
+            password: 'Str0ng!Passw0rd',
+            role: UserRole.REQUESTER,
+            buildingId: BUILDING_B,
           },
           manager,
         ),
@@ -338,7 +422,7 @@ describe('UsersService', () => {
       prisma.user.findFirst.mockResolvedValue(buildUser());
 
       await expect(
-        service.update(technician.id, { role: UserRole.SUPER_ADMIN }, technician),
+        service.update(technician.id, { role: UserRole.ADMIN }, technician),
       ).rejects.toBeInstanceOf(ForbiddenException);
 
       expect(prisma.user.update).not.toHaveBeenCalled();
@@ -352,29 +436,19 @@ describe('UsersService', () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('refuses an ADMIN editing a SUPER_ADMIN', async () => {
-      prisma.user.findFirst.mockResolvedValue(
-        buildUser({ id: superAdmin.id, role: UserRole.SUPER_ADMIN }),
-      );
-
-      await expect(
-        service.update(superAdmin.id, { firstName: 'Nope' }, admin),
-      ).rejects.toBeInstanceOf(ForbiddenException);
-    });
-
-    it('refuses an ADMIN promoting someone to SUPER_ADMIN', async () => {
+    it('refuses an ADMIN promoting someone to ADMIN', async () => {
       prisma.user.findFirst.mockResolvedValue(buildUser());
 
       await expect(
-        service.update(technician.id, { role: UserRole.SUPER_ADMIN }, admin),
+        service.update(technician.id, { role: UserRole.ADMIN }, admin),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('lets a SUPER_ADMIN change another user’s role', async () => {
+    it('lets an ADMIN change another user’s role', async () => {
       prisma.user.findFirst.mockResolvedValue(buildUser());
       prisma.user.update.mockResolvedValue(buildUser({ role: UserRole.FACILITY_MANAGER }));
 
-      await service.update(technician.id, { role: UserRole.FACILITY_MANAGER }, superAdmin);
+      await service.update(technician.id, { role: UserRole.FACILITY_MANAGER }, admin);
 
       expect(prisma.user.update).toHaveBeenCalledWith(
         expect.objectContaining({ data: { role: UserRole.FACILITY_MANAGER } }),
@@ -392,6 +466,99 @@ describe('UsersService', () => {
         email: 'new@fixtrack.test',
         emailVerified: false,
       });
+    });
+
+    it('refuses a requester joining a building on their own', async () => {
+      prisma.user.findFirst.mockResolvedValue(
+        buildUser({
+          id: requester.id,
+          role: UserRole.REQUESTER,
+          buildingId: BUILDING_A,
+        }),
+      );
+
+      await expect(
+        service.update(requester.id, { buildingId: BUILDING_B }, requester),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('lets a facility manager place a new requester in their building', async () => {
+      prisma.user.findFirst.mockResolvedValue(
+        buildUser({ id: 'requester-id', role: UserRole.REQUESTER, buildingId: null }),
+      );
+      prisma.building.findUnique.mockResolvedValue({ id: BUILDING_A });
+      prisma.user.update.mockResolvedValue(
+        buildUser({
+          id: 'requester-id',
+          role: UserRole.REQUESTER,
+          buildingId: BUILDING_A,
+        }),
+      );
+
+      await service.update('requester-id', { buildingId: BUILDING_A }, manager);
+
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { building: { connect: { id: BUILDING_A } } },
+        }),
+      );
+    });
+
+    it('lets a facility manager use any building they manage', async () => {
+      prisma.user.findFirst.mockResolvedValue(
+        buildUser({ id: 'requester-id', role: UserRole.REQUESTER, buildingId: null }),
+      );
+      prisma.building.findUnique.mockResolvedValue({ id: BUILDING_B });
+      prisma.user.update.mockResolvedValue(
+        buildUser({
+          id: 'requester-id',
+          role: UserRole.REQUESTER,
+          buildingId: BUILDING_B,
+        }),
+      );
+
+      await service.update('requester-id', { buildingId: BUILDING_B }, {
+        ...manager,
+        managedBuildingIds: [BUILDING_A, BUILDING_B],
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { building: { connect: { id: BUILDING_B } } },
+        }),
+      );
+    });
+
+    it('refuses a facility manager moving an account from another building', async () => {
+      prisma.user.findFirst.mockResolvedValue(
+        buildUser({ id: 'requester-id', role: UserRole.REQUESTER, buildingId: BUILDING_B }),
+      );
+
+      await expect(
+        service.update('requester-id', { buildingId: BUILDING_A }, manager),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('lets an administrator assign any building', async () => {
+      prisma.user.findFirst.mockResolvedValue(
+        buildUser({ id: 'requester-id', role: UserRole.REQUESTER, buildingId: BUILDING_A }),
+      );
+      prisma.building.findUnique.mockResolvedValue({ id: BUILDING_B });
+      prisma.user.update.mockResolvedValue(
+        buildUser({ id: 'requester-id', role: UserRole.REQUESTER, buildingId: BUILDING_B }),
+      );
+
+      await service.update('requester-id', { buildingId: BUILDING_B }, admin);
+
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { building: { connect: { id: BUILDING_B } } },
+        }),
+      );
     });
   });
 
@@ -511,6 +678,93 @@ describe('UsersService', () => {
     });
   });
 
+  describe('audit trail', () => {
+    it('records who created a technician, in the same transaction', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue(buildUser());
+
+      await service.create(
+        {
+          firstName: 'Tia',
+          lastName: 'Tech',
+          email: 'tech@fixtrack.test',
+          password: 'Str0ng!Passw0rd',
+          role: UserRole.TECHNICIAN,
+        },
+        admin,
+      );
+
+      expect(prisma.$transaction).toHaveBeenCalled();
+      expect(prisma.activityLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: ActivityAction.TECHNICIAN_CREATED,
+          actor: expect.objectContaining({ id: admin.id, email: admin.email }),
+          entityId: technician.id,
+        }),
+      });
+    });
+
+    it('records a role change with the previous and the new role', async () => {
+      prisma.user.findFirst.mockResolvedValue(buildUser());
+      prisma.user.update.mockResolvedValue(
+        buildUser({ role: UserRole.FACILITY_MANAGER }),
+      );
+
+      await service.update(technician.id, { role: UserRole.FACILITY_MANAGER }, admin);
+
+      const rows = prisma.activityLog.createMany.mock.calls[0][0].data;
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: ActivityAction.USER_ROLE_CHANGED,
+            previousValues: { role: UserRole.TECHNICIAN },
+            newValues: { role: UserRole.FACILITY_MANAGER },
+            actor: expect.objectContaining({ id: admin.id }),
+          }),
+        ]),
+      );
+    });
+
+    it('records a password change without the password', async () => {
+      prisma.user.findFirst.mockResolvedValue(buildUser());
+      prisma.user.update.mockResolvedValue(buildUser());
+      prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.updatePassword(
+        technician.id,
+        { currentPassword: 'Str0ng!Passw0rd', newPassword: 'N3w!Passw0rd' },
+        technician,
+      );
+
+      const data = prisma.activityLog.create.mock.calls[0][0].data;
+      expect(data.action).toBe(ActivityAction.AUTH_PASSWORD_CHANGED);
+      expect(JSON.stringify(data)).not.toContain('N3w!Passw0rd');
+      expect(JSON.stringify(data)).not.toContain('Str0ng!Passw0rd');
+    });
+
+    it('records a deactivation with its previous status', async () => {
+      prisma.user.findFirst.mockResolvedValue(buildUser());
+      prisma.user.update.mockResolvedValue(
+        buildUser({ status: UserStatus.SUSPENDED }),
+      );
+      prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.updateStatus(
+        technician.id,
+        { status: UserStatus.SUSPENDED },
+        admin,
+      );
+
+      expect(prisma.activityLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: ActivityAction.USER_DEACTIVATED,
+          previousValues: { status: UserStatus.ACTIVE },
+          newValues: { status: UserStatus.SUSPENDED },
+        }),
+      });
+    });
+  });
+
   describe('remove', () => {
     it('soft-deletes an account and revokes its sessions', async () => {
       prisma.user.findFirst.mockResolvedValue(buildUser());
@@ -534,15 +788,15 @@ describe('UsersService', () => {
       );
     });
 
-    it('never deletes the last active SUPER_ADMIN', async () => {
+    it('never deletes the last active ADMIN', async () => {
       prisma.user.findFirst.mockResolvedValue(
-        buildUser({ id: 'other-super-admin', role: UserRole.SUPER_ADMIN }),
+        buildUser({ id: 'other-admin', role: UserRole.ADMIN }),
       );
       prisma.user.count.mockResolvedValue(0);
 
-      await expect(
-        service.remove('other-super-admin', superAdmin),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.remove('other-admin', admin)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
 
       expect(prisma.user.update).not.toHaveBeenCalled();
     });

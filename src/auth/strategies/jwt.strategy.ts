@@ -6,6 +6,8 @@ import type {
   AccessTokenPayload,
   AuthenticatedUser,
 } from '../../common/interfaces/authenticated-user.interface.js';
+import { UserRole } from '../../common/enums/user-role.enum.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
 import { UsersService } from '../../users/users.service.js';
 
 @Injectable()
@@ -13,9 +15,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
     configService: ConfigService,
     private readonly usersService: UsersService,
+    private readonly prisma: PrismaService,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest: (request) =>
+        ExtractJwt.fromAuthHeaderAsBearerToken()(request) ??
+        request.headers.cookie?.split(';').map((part: string) => part.trim())
+          .find((part: string) => part.startsWith('fixtrack_access='))
+          ?.slice('fixtrack_access='.length),
       ignoreExpiration: false,
       secretOrKey: configService.getOrThrow<string>('JWT_SECRET'),
       algorithms: ['HS256'],
@@ -34,12 +41,28 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Invalid or expired access token');
     }
 
+    // A manager's scope is every building an administrator put them in charge
+    // of, so it is read per request and follows a reassignment at once.
+    const managedBuildingIds =
+      user.role === UserRole.FACILITY_MANAGER
+        ? (
+            await this.prisma.building.findMany({
+              where: { managerId: user.id },
+              select: { id: true },
+              orderBy: { name: 'asc' },
+            })
+          ).map((building) => building.id)
+        : [];
+
     return {
       id: user.id,
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
       role: user.role,
+      // Keep buildingId usable for a manager who has no home building yet.
+      buildingId: user.buildingId ?? managedBuildingIds[0] ?? null,
+      managedBuildingIds,
     };
   }
 }

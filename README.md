@@ -124,3 +124,15 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Redis and rate limiting
+
+Set `REDIS_URL` to an existing Upstash (or any Redis) connection string. When it is set, `@nestjs/throttler` uses a Redis-backed storage so counters are shared across instances; the failed-login tracker uses the same instance under a separate key namespace (`fixtrack:auth:failed-login:`).
+
+- Global limit: 100 requests per 60 seconds.
+- Auth limits: login 5/60s, registration 3/60s, refresh 10/60s, logout 10/60s.
+- Account lockout: 5 failed attempts per account per 15 minutes (not permanent).
+- In production, `REDIS_URL` is required for shared rate limiting.
+- TLS is handled automatically when the URL uses `rediss://`.
+
+Never commit real Redis credentials.

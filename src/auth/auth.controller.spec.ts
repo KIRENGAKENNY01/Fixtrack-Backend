@@ -8,6 +8,7 @@ describe('AuthController', () => {
   let controller: AuthController;
   let authService: {
     register: ReturnType<typeof vi.fn>;
+    listSignupBuildings: ReturnType<typeof vi.fn>;
     login: ReturnType<typeof vi.fn>;
     refresh: ReturnType<typeof vi.fn>;
     logout: ReturnType<typeof vi.fn>;
@@ -25,6 +26,7 @@ describe('AuthController', () => {
   beforeEach(async () => {
     authService = {
       register: vi.fn(),
+      listSignupBuildings: vi.fn(),
       login: vi.fn(),
       refresh: vi.fn(),
       logout: vi.fn(),
@@ -51,6 +53,14 @@ describe('AuthController', () => {
 
     await expect(controller.register(dto)).resolves.toBe(created);
     expect(authService.register).toHaveBeenCalledWith(dto);
+  });
+
+  it('lists the buildings a new account can choose from', async () => {
+    const buildings = [{ id: 'building-id', name: 'Maple Tower', code: 'MPL' }];
+    authService.listSignupBuildings.mockResolvedValue(buildings);
+
+    await expect(controller.listBuildings()).resolves.toBe(buildings);
+    expect(authService.listSignupBuildings).toHaveBeenCalled();
   });
 
   it('returns the token pair from login', async () => {
