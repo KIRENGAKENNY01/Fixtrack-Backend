@@ -63,6 +63,8 @@ The new migration updates the four existing user email values in place, preservi
    | `FRONTEND_URL` | Exact production Vercel origin, such as `https://fixtrack.example.com`, with no trailing slash |
    | `CSRF_TRUSTED_ORIGINS` | Optional comma-separated additional exact browser origins; no paths or wildcards |
 
+Render injects environment variables from the service settings; it does not need a checked-in `.env` file. The production start scripts run the compiled `dist/main.js` directly. If the logs still show `nest start --env-file .env`, Render is deploying a revision with the older start script: push this change and trigger a deploy of the branch containing it. Keep secrets in Render's environment settings, not in Git.
+
    Add the notification/Redis/SMTP settings from [NOTIFICATIONS_DEPLOYMENT.md](./NOTIFICATIONS_DEPLOYMENT.md) if background email delivery is enabled. Use the API's assigned Render hostname as the frontend API URL in the next section.
 
 5. Apply database migrations once, before switching traffic. If the Render plan supports a pre-deploy command, set it to `npm run prisma:migrate:deploy`; otherwise run that command once from a Render shell or a trusted local checkout with the production `DIRECT_URL` loaded. Do not run it separately from both the web and worker service. It applies the account-email migration after the imported migration history.
