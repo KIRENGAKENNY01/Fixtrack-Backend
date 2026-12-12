@@ -60,7 +60,7 @@ The new migration updates the four existing user email values in place, preservi
    | `DATABASE_POOL_MAX` | `5` to start; adjust for all Render instances and Neon limits |
    | `JWT_SECRET` | A unique random secret of at least 32 characters |
    | `JWT_REFRESH_SECRET` | A separate unique random secret of at least 32 characters |
-   | `FRONTEND_URL` | Exact production Vercel origin, such as `https://fixtrack.example.com`, with no trailing slash |
+   | `FRONTEND_URL` | Production Vercel origin, such as `https://fixtrack.example.com` (a trailing slash is normalized away) |
    | `CSRF_TRUSTED_ORIGINS` | Optional comma-separated additional exact browser origins; no paths or wildcards |
 
 Render injects environment variables from the service settings; it does not need a checked-in `.env` file. The production start scripts run the compiled `dist/main.js` directly. If the logs still show `nest start --env-file .env`, Render is deploying a revision with the older start script: push this change and trigger a deploy of the branch containing it. Keep secrets in Render's environment settings, not in Git.

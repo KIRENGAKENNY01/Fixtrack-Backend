@@ -2,6 +2,29 @@ import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config'; // to get environment variables
 import { requestAuditContextMiddleware } from './context/request-audit-context.js';
 
+function normalizeTrustedOrigin(value: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(value.trim());
+  } catch {
+    throw new Error(`Invalid trusted origin "${value}": expected an absolute HTTP(S) origin.`);
+  }
+  if (
+    !['http:', 'https:'].includes(parsed.protocol) ||
+    !parsed.host ||
+    parsed.username ||
+    parsed.password ||
+    (parsed.pathname !== '' && parsed.pathname !== '/') ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error(
+      `Invalid trusted origin "${value}": configure only scheme://host[:port], without a path, query string, or fragment.`,
+    );
+  }
+  return parsed.origin;
+}
+
 /**
  * App-wide HTTP setup. Kept out of `main.ts` so end-to-end tests exercise the
  * same pipes and CORS policy as the running application.
@@ -16,7 +39,7 @@ export function configureApp(app: INestApplication): void {
   // application's own frontends, never wildcards.
   const trustedOrigins = new Set<string>();
   if (frontendUrl) {
-    trustedOrigins.add(frontendUrl.trim());
+    trustedOrigins.add(normalizeTrustedOrigin(frontendUrl));
   }
   const extraOrigins = [
     configService.get<string>('CSRF_TRUSTED_ORIGINS'),
@@ -28,7 +51,7 @@ export function configureApp(app: INestApplication): void {
     .map((value) => value.trim())
     .filter(Boolean);
   for (const origin of extraOrigins) {
-    trustedOrigins.add(origin);
+    trustedOrigins.add(normalizeTrustedOrigin(origin));
   }
 
   // Development and test defaults for the application's own frontends.
@@ -41,7 +64,7 @@ export function configureApp(app: INestApplication): void {
       'http://localhost:3001',
       'http://127.0.0.1:3001',
     ]) {
-      trustedOrigins.add(origin);
+      trustedOrigins.add(normalizeTrustedOrigin(origin));
     }
   }
 
