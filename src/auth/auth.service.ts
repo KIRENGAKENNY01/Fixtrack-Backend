@@ -6,11 +6,18 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  timingSafeEqual,
+} from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -44,6 +51,8 @@ import type {
   VerifyEmailDto,
   ResendVerificationDto,
 } from './dto/verify-email.dto.js';
+import type { ForgotPasswordDto } from './dto/forgot-password.dto.js';
+import type { ResetPasswordDto } from './dto/reset-password.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { LogoutDto } from './dto/logout.dto.js';
 import type { RefreshTokenDto } from './dto/refresh-token.dto.js';
@@ -67,6 +76,8 @@ export interface AuthResult extends IssuedTokens {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -270,6 +281,138 @@ export class AuthService {
     });
     await this.sendVerificationCode(user.email, code);
     return generic;
+  }
+
+  async forgotPassword(
+    dto: ForgotPasswordDto,
+  ): Promise<{ message: string }> {
+    const generic = {
+      message:
+        'If an account exists for that email, password reset instructions have been sent.',
+    };
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL');
+    if (!this.emailService?.configured || !frontendUrl) {
+      throw new ServiceUnavailableException(
+        'Password reset email delivery is not configured',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: { id: true, email: true, deletedAt: true },
+    });
+    if (!user || user.deletedAt) return generic;
+
+    const token = randomBytes(32).toString('hex');
+    const tokenHash = this.hashPasswordResetToken(token);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.passwordResetToken.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      await tx.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          expiresAt: new Date(Date.now() + 30 * 60_000),
+        },
+      });
+    });
+
+    const resetUrl = new URL('/reset-password', frontendUrl);
+    resetUrl.searchParams.set('token', token);
+    try {
+      const delivery = await this.emailService.send({
+        to: user.email,
+        subject: 'Reset your FixTrack password',
+        text: `Use this link to reset your FixTrack password: ${resetUrl.toString()}\nThe link expires in 30 minutes and can only be used once. If you did not request this, you can ignore this email.`,
+        html: `<p>We received a request to reset your FixTrack password.</p><p><a href="${resetUrl.toString()}">Reset your password</a></p><p>This link expires in 30 minutes and can only be used once. If you did not request this, you can ignore this email.</p>`,
+      });
+      if (delivery.status !== 'sent') {
+        throw new Error('Email delivery is unavailable');
+      }
+    } catch (error) {
+      await this.prisma.passwordResetToken.updateMany({
+        where: { tokenHash, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      this.logger.error(
+        `Password reset email delivery failed: ${error instanceof Error ? error.message : 'unknown transport error'}`,
+      );
+    }
+
+    return generic;
+  }
+
+  async resetPassword(
+    dto: ResetPasswordDto,
+  ): Promise<{ message: string }> {
+    const tokenHash = this.hashPasswordResetToken(dto.token);
+    const now = new Date();
+    const password = await hashPassword(dto.password, this.saltRounds);
+
+    const user = await this.prisma.$transaction(async (tx) => {
+      const resetToken = await tx.passwordResetToken.findUnique({
+        where: { tokenHash },
+        include: { user: true },
+      });
+      if (
+        !resetToken ||
+        resetToken.consumedAt ||
+        resetToken.expiresAt.getTime() <= now.getTime() ||
+        resetToken.user.deletedAt
+      ) {
+        throw new BadRequestException(
+          'This password reset link is invalid or expired.',
+        );
+      }
+
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: resetToken.id,
+          consumedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { consumedAt: now },
+      });
+      if (claimed.count !== 1) {
+        throw new BadRequestException(
+          'This password reset link is invalid or expired.',
+        );
+      }
+
+      await tx.user.update({
+        where: { id: resetToken.userId },
+        data: { password },
+      });
+      await tx.refreshToken.updateMany({
+        where: { userId: resetToken.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return resetToken.user;
+    });
+
+    await this.audit.recordBestEffort({
+      actor: null,
+      actorSnapshot: {
+        id: user.id,
+        email: user.email,
+        name: `${user.firstName} ${user.lastName}`.trim(),
+        role: user.role,
+      },
+      action: ActivityAction.AUTH_PASSWORD_CHANGED,
+      entityType: ActivityEntityType.USER,
+      entityId: user.id,
+      buildingId: user.buildingId,
+      description: `Password reset completed for ${user.email}`,
+      metadata: { method: 'email-reset' },
+    });
+
+    return { message: 'Password reset successfully. You can now sign in.' };
+  }
+
+  private hashPasswordResetToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
   }
 
   private createVerificationCode(): string {

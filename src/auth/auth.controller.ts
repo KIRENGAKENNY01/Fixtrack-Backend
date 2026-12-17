@@ -23,6 +23,8 @@ import {
 } from '@nestjs/swagger';
 import { MessageResponseDto } from '../common/dto/message-response.dto.js';
 import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface.js';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { PublicUserDto } from '../users/dto/public-user.dto.js';
 import { AuthService, type AuthResult } from './auth.service.js';
 import { Throttle } from '@nestjs/throttler';
@@ -92,6 +94,28 @@ export class AuthController {
     @Body() dto: ResendVerificationDto,
   ): Promise<{ message: string }> {
     return this.authService.resendVerification(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 3 } })
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Send a password reset email when the account exists',
+  })
+  @ApiOkResponse({ description: 'A generic response that does not disclose whether the email exists.' })
+  forgotPassword(@Body() dto: ForgotPasswordDto): Promise<{ message: string }> {
+    return this.authService.forgotPassword(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Set a new password using a single-use email token' })
+  @ApiOkResponse({ description: 'The password was reset.' })
+  resetPassword(@Body() dto: ResetPasswordDto): Promise<{ message: string }> {
+    return this.authService.resetPassword(dto);
   }
 
   @Public()

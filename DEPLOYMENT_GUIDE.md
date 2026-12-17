@@ -65,7 +65,7 @@ The new migration updates the four existing user email values in place, preservi
 
 Render injects environment variables from the service settings; it does not need a checked-in `.env` file. The production start scripts run the compiled `dist/main.js` directly. If the logs still show `nest start --env-file .env`, Render is deploying a revision with the older start script: push this change and trigger a deploy of the branch containing it. Keep secrets in Render's environment settings, not in Git.
 
-   Add the notification/Redis/SMTP settings from [NOTIFICATIONS_DEPLOYMENT.md](./NOTIFICATIONS_DEPLOYMENT.md) if background email delivery is enabled. Use the API's assigned Render hostname as the frontend API URL in the next section.
+   Add the notification/Redis/SMTP settings from [NOTIFICATIONS_DEPLOYMENT.md](./NOTIFICATIONS_DEPLOYMENT.md) if background email delivery is enabled. Use the API's assigned Render hostname as `API_PROXY_TARGET` in the next section.
 
 5. Apply database migrations once, before switching traffic. If the Render plan supports a pre-deploy command, set it to `npm run prisma:migrate:deploy`; otherwise run that command once from a Render shell or a trusted local checkout with the production `DIRECT_URL` loaded. Do not run it separately from both the web and worker service. It applies the account-email migration after the imported migration history.
 6. Deploy the Web Service and check its logs and `GET /` health check. Do **not** run `npm run prisma:seed` against an imported production database: the seed is for local development and creates/repairs accounts and sample buildings.
@@ -74,7 +74,7 @@ Render injects environment variables from the service settings; it does not need
 ## 3. Deploy the frontend to Vercel
 
 1. Import the same Git repository into Vercel. Set the project **Root Directory** to `Frontend`, leave the framework as Next.js, and use `npm run build` (the default Next.js build is also fine).
-2. Add `NEXT_PUBLIC_API_BASE_URL=https://<your-render-api-host>` to the Vercel Production environment. Add it to Preview/Development only if those deployments should use an API too. This value is embedded into the client bundle, so redeploy after changing it.
+2. Add `API_PROXY_TARGET=https://<your-render-api-host>` to the Vercel Production environment. Add it to Preview too if preview deployments should call the API, then redeploy. The browser uses the same-origin `/fixtrack-api/*` path; do not set `NEXT_PUBLIC_API_BASE_URL` to the Render URL. The separate prefix avoids Vercel's reserved `/api/auth/*` paths.
 3. Deploy, assign the production domain, then set Render's `FRONTEND_URL` to that exact origin. If you use an additional production alias, add that origin to `CSRF_TRUSTED_ORIGINS` and add it to the API CORS allowlist before using it. Redeploy the API after environment changes.
 4. Open the site and verify sign-in, a read request, and one authorized state-changing request. Confirm that an untrusted browser origin cannot call the API. The login page now requires an account email and password; it no longer offers demo quick sign-in.
 
@@ -91,4 +91,4 @@ The migration updates these records after data import. It does not reset passwor
 
 ## CSRF and browser API requests
 
-The API uses NestJS's built-in origin and Fetch Metadata CSRF check. It trusts the exact `FRONTEND_URL` and optional origins in `CSRF_TRUSTED_ORIGINS`. The frontend sends bearer tokens explicitly and sets `credentials: 'omit'`, so browser requests do not attach ambient cookies. Keep `FRONTEND_URL` exact and use HTTPS in production. The API returns 403 for rejected cross-origin state-changing requests.
+The API uses NestJS's built-in origin and Fetch Metadata CSRF check. It trusts the exact `FRONTEND_URL` and optional origins in `CSRF_TRUSTED_ORIGINS`. CORS uses that same allowlist and enables credentials. The browser calls the same-origin `/fixtrack-api/*` Next.js proxy and includes the API's `HttpOnly` auth cookies; set Vercel's `API_PROXY_TARGET` to the Render API origin. For direct cross-origin API calls, the browser origin must be in the API allowlist. Keep production origins exact (scheme and host only), use HTTPS, and never use wildcards. The API rejects untrusted state-changing requests with 403.

@@ -228,6 +228,7 @@ model User {
 
   refreshTokens          RefreshToken[]
   emailVerificationCodes EmailVerificationCode[]
+  passwordResetTokens   PasswordResetToken[]
 
   /// Buildings this account is the FACILITY_MANAGER of.
   managedBuildings            Building[]                  @relation("BuildingManager")
@@ -280,6 +281,22 @@ model EmailVerificationCode {
   @@index([userId, createdAt])
   @@index([expiresAt])
   @@map("email_verification_codes")
+}
+
+/// Hashed, expiring single-use tokens issued to reset an account password.
+model PasswordResetToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique @db.VarChar(64)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
 }
 
 /// One row per issued refresh token. Only the SHA-256 hash is stored, so a
