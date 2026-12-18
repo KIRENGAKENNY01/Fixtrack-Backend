@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -31,6 +32,8 @@ import type { CreateBuildingDto } from './dto/create-building.dto.js';
  */
 @Injectable()
 export class BuildingsService {
+  private readonly logger = new Logger(BuildingsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
@@ -51,7 +54,7 @@ export class BuildingsService {
     try {
       // The building, the manager assignment it implies and the audit trail
       // commit as one unit.
-      return await this.prisma.$transaction(async (tx) => {
+      const created = await this.prisma.$transaction(async (tx) => {
         const building = await tx.building.create({
           data: {
             name: dto.name,
@@ -97,6 +100,8 @@ export class BuildingsService {
 
         return building;
       });
+      this.logger.log(`Building ${created.id} created.`);
+      return created;
     } catch (error) {
       if (isUniqueConstraintViolation(error)) {
         throw new ConflictException(

@@ -56,6 +56,7 @@ export class DomainEventsService {
 
     try {
       await this.prisma.outboxEvent.create({ data: prepared.data });
+      this.logger.log(`Stored ${event.type} event for ${prepared.data.aggregateId}.`);
       return true;
     } catch (error) {
       if (isUniqueConstraintViolation(error)) {

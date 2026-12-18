@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -76,6 +77,8 @@ export interface MaintenanceImageContent {
 
 @Injectable()
 export class MaintenanceRequestsService {
+  private readonly logger = new Logger(MaintenanceRequestsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: DomainEventsService,
@@ -91,6 +94,7 @@ export class MaintenanceRequestsService {
     dto: CreateMaintenanceRequestDto,
     actor: AuthenticatedUser,
   ): Promise<MaintenanceRequestDetail> {
+    this.logger.log('Creating maintenance request.');
     if (!canCreateMaintenanceRequest(actor)) {
       throw new ForbiddenException('Your role cannot submit maintenance requests');
     }
@@ -142,6 +146,7 @@ export class MaintenanceRequestsService {
       }),
     ]);
 
+    this.logger.log(`Maintenance request ${created.id} created.`);
     return created;
   }
 
@@ -163,6 +168,7 @@ export class MaintenanceRequestsService {
       }),
     ]);
 
+    this.logger.log(`Maintenance requests loaded: page=${query.page}, returned=${data.length}, total=${total}.`);
     return {
       data,
       meta: {
@@ -265,6 +271,7 @@ export class MaintenanceRequestsService {
       }),
     ]);
 
+    this.logger.log(`Maintenance request ${updated.id} updated.`);
     return updated;
   }
 
@@ -348,6 +355,7 @@ export class MaintenanceRequestsService {
       }),
     ]);
 
+    this.logger.log(`Maintenance request ${updated.id} status changed to ${updated.status}.`);
     return updated;
   }
 
@@ -425,6 +433,7 @@ export class MaintenanceRequestsService {
       }),
     ]);
 
+    this.logger.log(`Technician assigned to maintenance request ${updated.id}.`);
     return updated;
   }
 

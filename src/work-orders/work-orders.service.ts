@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -126,6 +127,8 @@ function endOfUtcDay(now: Date): Date {
 
 @Injectable()
 export class WorkOrdersService {
+  private readonly logger = new Logger(WorkOrdersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: DomainEventsService,
@@ -175,7 +178,8 @@ export class WorkOrdersService {
       ? await this.assertAssignableTechnician(dto.technicianId, request.buildingId)
       : null;
 
-    return this.prisma.$transaction(async (tx) => {
+    this.logger.log(`Creating work order for request ${request.id}.`);
+    const result = await this.prisma.$transaction(async (tx) => {
       // Serialise competing creations for the same request: the row lock makes
       // the "no active work order yet" check safe under concurrency, so two
       // managers cannot both create an active job for one request.
@@ -268,6 +272,8 @@ export class WorkOrdersService {
 
       return this.toView(created);
     });
+    this.logger.log(`Work order ${result.id} created.`);
+    return result;
   }
 
   // async findAll(
@@ -307,14 +313,12 @@ export class WorkOrdersService {
   actor: AuthenticatedUser,
 ): Promise<PaginatedWorkOrders> {
 
-  console.log('[1] findAll started');
+  this.logger.log('Loading work orders.');
 
   const where = this.buildWhere(query, actor);
-  console.log('[2] WHERE constructed:', where);
 
   const skip = (query.page - 1) * query.limit;
 
-  console.log('[3] Starting database queries');
 
   const [total, rows] = await Promise.all([
     this.prisma.workOrder.count({ where }),
@@ -327,14 +331,12 @@ export class WorkOrdersService {
     }),
   ]);
 
-  console.log('[4] Database queries completed');
-  console.log({ total, returned: rows.length });
+  this.logger.log(`Work orders loaded: page=${query.page}, returned=${rows.length}, total=${total}.`);
 
   const now = new Date();
 
   const data = rows.map((row) => this.toView(row, now));
 
-  console.log('[5] Data transformation completed');
 
   return {
     data,
@@ -481,6 +483,7 @@ export class WorkOrdersService {
       return result;
     });
 
+    this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
     return this.toView(updated);
   }
 
@@ -640,6 +643,7 @@ export class WorkOrdersService {
       return result;
     });
 
+    this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
     return this.toView(updated);
   }
 
@@ -725,6 +729,7 @@ export class WorkOrdersService {
       return result;
     });
 
+    this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
     return this.toView(updated);
   }
 
@@ -795,6 +800,7 @@ export class WorkOrdersService {
       return result;
     });
 
+    this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
     return this.toView(updated);
   }
 
@@ -899,6 +905,7 @@ export class WorkOrdersService {
         return result;
       });
 
+      this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
       return this.toView(updated);
     } catch (error) {
       await Promise.all(
@@ -1050,6 +1057,7 @@ export class WorkOrdersService {
       return result;
     });
 
+    this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
     return this.toView(updated);
   }
 
@@ -1142,6 +1150,7 @@ export class WorkOrdersService {
       }),
     ]);
 
+    this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
     return this.toView(updated);
   }
 
@@ -1549,6 +1558,7 @@ export class WorkOrdersService {
       return result;
     });
 
+    this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
     return this.toView(updated);
   }
 
@@ -1872,6 +1882,7 @@ export class WorkOrdersService {
       return result;
     });
 
+    this.logger.log(`Work order ${updated.id} saved with status ${updated.status}.`);
     return this.toView(updated);
   }
 

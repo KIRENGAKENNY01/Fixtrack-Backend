@@ -101,6 +101,7 @@ export class NotificationWriterService {
         }
       }
 
+      this.logger.log(`Created ${input.type} notification ${created.id}.`);
       return created.id;
     } catch (error) {
       if (isUniqueConstraintViolation(error)) {
