@@ -30,12 +30,6 @@ export class SmtpEmailService implements EmailService {
         host: this.host,
         port: configService.get<number>('SMTP_PORT') ?? 587,
         secure: configService.get<boolean>('SMTP_SECURE') ?? false,
-        connectionTimeout:
-          configService.get<number>('SMTP_CONNECTION_TIMEOUT_MS') ?? 8000,
-        greetingTimeout:
-          configService.get<number>('SMTP_GREETING_TIMEOUT_MS') ?? 8000,
-        socketTimeout:
-          configService.get<number>('SMTP_SOCKET_TIMEOUT_MS') ?? 10000,
         auth: configService.get<string>('SMTP_USER')
           ? {
               user: configService.get<string>('SMTP_USER'),
@@ -67,16 +61,10 @@ export class SmtpEmailService implements EmailService {
 
     const port = this.configService.get<number>('SMTP_PORT') ?? 587;
     const secure = this.configService.get<boolean>('SMTP_SECURE') ?? false;
-    const connectionTimeout =
-      this.configService.get<number>('SMTP_CONNECTION_TIMEOUT_MS') ?? 8000;
-    const greetingTimeout =
-      this.configService.get<number>('SMTP_GREETING_TIMEOUT_MS') ?? 8000;
-    const socketTimeout =
-      this.configService.get<number>('SMTP_SOCKET_TIMEOUT_MS') ?? 10000;
     let stage = 'prepare';
     try {
       this.logger.log(
-        `SMTP transport is configured: host=${this.host}, port=${port}, secure=${secure}, connectionTimeoutMs=${connectionTimeout}, greetingTimeoutMs=${greetingTimeout}, socketTimeoutMs=${socketTimeout}, recipientDomain=${domain}.`,
+        `SMTP transport is configured: host=${this.host}, port=${port}, secure=${secure}, recipientDomain=${domain}.`,
       );
       stage = 'sendMail';
       this.logger.debug(
@@ -121,9 +109,6 @@ export class SmtpEmailService implements EmailService {
         smtpHost: this.host,
         smtpPort: port,
         smtpSecure: secure,
-        smtpConnectionTimeoutMs: connectionTimeout,
-        smtpGreetingTimeoutMs: greetingTimeout,
-        smtpSocketTimeoutMs: socketTimeout,
         recipientDomain: domain,
         smtpStage: stage,
         smtpCode: stringValue(smtpError.code),
