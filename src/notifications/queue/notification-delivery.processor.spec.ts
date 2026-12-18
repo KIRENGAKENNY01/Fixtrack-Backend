@@ -154,7 +154,7 @@ describe('NotificationDeliveryProcessor', () => {
     expect(email.send).not.toHaveBeenCalled();
     expect(prisma.notificationDelivery.update).toHaveBeenCalledWith({
       where: { id: DELIVERY_ID },
-      data: { status: 'SKIPPED', lastError: 'SMTP is not configured', sentAt: null },
+      data: { status: 'SKIPPED', lastError: 'Email provider is not configured', sentAt: null },
     });
   });
 

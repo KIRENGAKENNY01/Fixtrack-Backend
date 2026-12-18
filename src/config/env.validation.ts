@@ -31,8 +31,6 @@ const DEFAULTS = {
   JWT_ACCESS_TOKEN_EXPIRATION: '15m',
   JWT_REFRESH_TOKEN_EXPIRATION: '7d',
   BCRYPT_SALT_ROUNDS: 12,
-  SMTP_PORT: 587,
-  SMTP_SECURE: false,
   NOTIFICATIONS_SCHEDULER_ENABLED: true,
   NOTIFICATIONS_POLL_INTERVAL_MS: 5000,
   NOTIFICATIONS_MAX_ATTEMPTS: 5,
@@ -221,28 +219,10 @@ export class EnvironmentVariables {
   @Min(60000)
   NOTIFICATIONS_DEADLINE_SCAN_INTERVAL_MS = 600000;
 
-  /** SMTP transport. Without SMTP_HOST, email deliveries are marked SKIPPED. */
+  /** Resend HTTPS API key. Without it and MAIL_FROM, email is skipped. */
   @IsOptional()
   @IsString()
-  SMTP_HOST?: string;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(65535)
-  SMTP_PORT = 587;
-
-  @IsOptional()
-  @IsBoolean()
-  SMTP_SECURE = false;
-
-  @IsOptional()
-  @IsString()
-  SMTP_USER?: string;
-
-  @IsOptional()
-  @IsString()
-  SMTP_PASSWORD?: string;
+  RESEND_API_KEY?: string;
 
   @IsOptional()
   @IsString()
@@ -342,7 +322,6 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
     ...numberFromEnvironment(provided, 'DATABASE_POOL_IDLE_TIMEOUT_MS'),
     // ConfigModule hands over strings; numbers and booleans are converted here
     // so validation reports a bad value instead of accepting "false" as truthy.
-    ...numberFromEnvironment(provided, 'SMTP_PORT'),
     ...numberFromEnvironment(provided, 'NOTIFICATIONS_POLL_INTERVAL_MS'),
     ...numberFromEnvironment(provided, 'NOTIFICATIONS_MAX_ATTEMPTS'),
     ...numberFromEnvironment(provided, 'NOTIFICATIONS_RETRY_BASE_DELAY_MS'),
@@ -351,7 +330,6 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
     ...numberFromEnvironment(provided, 'REDIS_PORT'),
     ...numberFromEnvironment(provided, 'NOTIFICATIONS_WORKER_CONCURRENCY'),
     ...numberFromEnvironment(provided, 'NOTIFICATIONS_ENQUEUE_TIMEOUT_MS'),
-    ...booleanFromEnvironment(provided, 'SMTP_SECURE'),
     ...booleanFromEnvironment(provided, 'REDIS_TLS'),
     ...booleanFromEnvironment(provided, 'NOTIFICATIONS_WORKER_ENABLED'),
     ...booleanFromEnvironment(provided, 'NOTIFICATIONS_SCHEDULER_ENABLED'),

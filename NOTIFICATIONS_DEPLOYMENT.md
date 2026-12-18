@@ -2,9 +2,9 @@
 
 ## Architecture
 
-Business writes and their outbox event commit together in PostgreSQL. The API scheduler dispatches outbox events into notification and delivery rows, then publishes delivery IDs to BullMQ as a best-effort accelerator. The dedicated worker consumes those IDs and uses the existing delivery processor and Nodemailer SMTP service. PostgreSQL delivery rows remain authoritative: the scheduler's sweeper retries due rows and recovers stale `PROCESSING` rows after Redis outages, worker restarts, or failed jobs.
+Business writes and their outbox event commit together in PostgreSQL. The API scheduler dispatches outbox events into notification and delivery rows, then publishes delivery IDs to BullMQ as a best-effort accelerator. The dedicated worker consumes those IDs and uses the Resend HTTPS API. PostgreSQL delivery rows remain authoritative: the scheduler's sweeper retries due rows and recovers stale `PROCESSING` rows after Redis outages, worker restarts, or failed jobs.
 
-Queue jobs use the delivery ID as their stable BullMQ job ID. A retained failed job is retried rather than duplicated; retained completed jobs are removed only if PostgreSQL says that delivery is pending again. Conditional database claims prevent concurrent workers from sending the same currently pending delivery. Email is at-least-once: if SMTP accepted a message but the process died before PostgreSQL recorded `SENT`, a retry may send it again.
+Queue jobs use the delivery ID as their stable BullMQ job ID. A retained failed job is retried rather than duplicated; retained completed jobs are removed only if PostgreSQL says that delivery is pending again. Conditional database claims prevent concurrent workers from sending the same currently pending delivery. Email is at-least-once: if Resend accepted a message but the process died before PostgreSQL recorded `SENT`, a retry may send it again.
 
 ## Render services
 
@@ -36,7 +36,7 @@ Configure these on both Render services. Use Render environment groups if availa
 | `REDIS_PASSWORD` | Upstash Redis password, not its REST token |
 | `REDIS_TLS` | `true` for Upstash TLS |
 | `NOTIFICATIONS_QUEUE_DRIVER` | `bullmq` |
-| `NOTIFICATIONS_WORKER_CONCURRENCY` | Start with `5`; tune to SMTP limits and memory |
+| `NOTIFICATIONS_WORKER_CONCURRENCY` | Start with `5`; tune to provider limits and memory |
 | `NOTIFICATIONS_ENQUEUE_TIMEOUT_MS` | `2000` (enqueue timeout; durable rows are swept again) |
 | `NOTIFICATIONS_POLL_INTERVAL_MS` | `5000` |
 | `NOTIFICATIONS_MAX_ATTEMPTS` | `5` |
@@ -44,12 +44,8 @@ Configure these on both Render services. Use Render environment groups if availa
 | `NOTIFICATIONS_SCHEDULER_ENABLED` | `true` on both services |
 | `NOTIFICATIONS_DEADLINE_SCAN_INTERVAL_MS` | `600000` |
 | `FRONTEND_URL` | Public FixTrack frontend origin, for email action links |
-| `SMTP_HOST` | `smtp.gmail.com` |
-| `SMTP_PORT` | `587` |
-| `SMTP_SECURE` | `false` (STARTTLS on port 587) |
-| `SMTP_USER` | Gmail mailbox address |
-| `SMTP_PASSWORD` | Gmail app password stored as a secret |
-| `MAIL_FROM` | Verified sender, e.g. `FixTrack <you@example.com>` |
+| `RESEND_API_KEY` | Resend API key stored as a secret |
+| `MAIL_FROM` | Sender on your verified Resend domain, e.g. `FixTrack <no-reply@example.com>` |
 
 `REDIS_URL` is also supported and takes precedence over split Redis settings. If the production service uses a Redis URL, provide the `rediss://` TCP URL from Upstash. The queue, rate limiter, and failed-login tracker share the normalized Redis connection setting.
 
@@ -61,7 +57,7 @@ Set `DIRECT_URL` on the release/migration environment to the unpooled Neon conne
 
 - Configure the web service health check as `GET /`. This is a liveness check; successful application startup also requires a PostgreSQL connection.
 - Background workers have no HTTP listener. Check Render worker logs for `BullMQ notification worker started` and the sanitized Redis ready/unavailable messages.
-- API and worker Nest logs are JSON on stdout/stderr and are available in each Render service's **Logs** view independently of Observe. Search for `SmtpEmailService` and inspect `level: error` for SMTP failures. Nest's standard JSON `error` object includes sanitized SMTP diagnostic fields; passwords, message content, and full email addresses are never logged.
+- API and worker Nest logs are JSON on stdout/stderr and are available in each Render service's **Logs** view independently of Observe. Search for `ResendEmailService` for delivery errors and HTTP status details.
 - Check durable outcomes directly in Neon. Example queries:
 
 ```sql
@@ -76,8 +72,8 @@ WHERE status IN ('PENDING', 'PROCESSING', 'FAILED')
 ORDER BY next_attempt_at;
 ```
 
-- To verify a delivery, trigger a notification in a non-production/test account and confirm the email delivery row reaches `SENT`. A missing SMTP configuration records `SKIPPED`; transient SMTP errors increment attempts and set `nextAttemptAt`; exhaustion records `FAILED`.
-- For a controlled Gmail check, use a dedicated test mailbox and Gmail app password. Do not place real credentials in source control or automated test fixtures.
+- To verify a delivery, trigger a notification in a non-production/test account and confirm the email delivery row reaches `SENT`. A missing provider configuration records `SKIPPED`; transient errors increment attempts and set `nextAttemptAt`; exhaustion records `FAILED`.
+- Verify the sender domain in Resend before sending to users. Store the API key in Render's secret environment settings.
 - Redis downtime does not delete delivery rows. Once connectivity returns, the sweeper republishes due rows. A worker restart resumes waiting jobs and the sweeper recovers deliveries left in `PROCESSING` for more than ten minutes.
 
 Render currently documents Background Workers as a separate continuously running service type, and its free compute offerings do not include background workers. Use a paid, always-on worker for production notification delivery; Free services are described as unsuitable for production and may be suspended. Review the live [Background Workers documentation](https://render.com/docs/background-workers), [Free instance limitations](https://render.com/docs/free), and [pricing](https://render.com/pricing) before selecting instance sizes.

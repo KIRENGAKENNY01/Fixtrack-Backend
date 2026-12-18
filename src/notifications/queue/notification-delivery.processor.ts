@@ -173,7 +173,7 @@ export class NotificationDeliveryProcessor implements OnModuleInit, OnModuleDest
     }
 
     if (!this.email.configured) {
-      return { skipped: true, reason: 'SMTP is not configured' };
+      return { skipped: true, reason: 'Email provider is not configured' };
     }
 
     const rendered = renderNotificationEmail(

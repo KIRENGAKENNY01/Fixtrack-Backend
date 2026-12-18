@@ -47,7 +47,7 @@ import { notificationQueueProvider } from './queue/notification-queue.provider.j
     NotificationDispatcher,
     OutboxDispatcher,
 
-    // Delivery: a channel-agnostic queue in front of the SMTP transport.
+    // Delivery: a channel-agnostic queue in front of the email provider.
     notificationQueueProvider,
     NotificationDeliveryProcessor,
     NotificationDeliverySweeper,

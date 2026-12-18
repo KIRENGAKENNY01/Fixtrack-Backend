@@ -9,8 +9,8 @@ export interface EmailMessage {
 }
 
 /**
- * `skipped` means the message was never attempted and never will be (no SMTP
- * host configured, channel not implemented). A delivery that is skipped is
+ * `skipped` means the message was never attempted (provider not configured or
+ * channel not implemented). A delivery that is skipped is
  * marked SKIPPED and is not retried, unlike a transport failure.
  */
 export type EmailSendResult =
