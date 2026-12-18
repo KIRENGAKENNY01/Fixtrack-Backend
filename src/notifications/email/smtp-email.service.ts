@@ -49,13 +49,27 @@ export class SmtpEmailService implements EmailService {
   }
 
   async send(message: EmailMessage): Promise<EmailSendResult> {
+    const domain = recipientDomain(message.to) ?? 'unknown';
+    this.logger.log(`SMTP send requested for recipient domain ${domain}.`);
+
     if (!this.transporter) {
+      this.logger.warn(
+        'SMTP send skipped: no transporter is initialized. Check SMTP_HOST and restart the service after configuring it.',
+      );
       return { status: 'skipped', reason: 'SMTP is not configured' };
     }
 
     const port = this.configService.get<number>('SMTP_PORT') ?? 587;
     const secure = this.configService.get<boolean>('SMTP_SECURE') ?? false;
+    let stage = 'prepare';
     try {
+      this.logger.log(
+        `SMTP transport is configured: host=${this.host}, port=${port}, secure=${secure}, recipientDomain=${domain}.`,
+      );
+      stage = 'sendMail';
+      this.logger.debug(
+        `Submitting message to SMTP transport for recipient domain ${domain}.`,
+      );
       const info = await this.transporter.sendMail({
         from: this.from,
         to: message.to,
@@ -65,7 +79,7 @@ export class SmtpEmailService implements EmailService {
       });
 
       this.logger.log(
-        `SMTP accepted an email for recipient domain ${recipientDomain(message.to) ?? 'unknown'} via ${this.host}:${port} (secure=${secure}).`,
+        `SMTP transport accepted the message for recipient domain ${domain} via ${this.host}:${port} (secure=${secure}).`,
       );
       return { status: 'sent', providerMessageId: info.messageId };
     } catch (error) {
@@ -91,7 +105,8 @@ export class SmtpEmailService implements EmailService {
         smtpHost: this.host,
         smtpPort: port,
         smtpSecure: secure,
-        recipientDomain: recipientDomain(message.to),
+        recipientDomain: domain,
+        smtpStage: stage,
         smtpCode: stringValue(smtpError.code),
         smtpCommand: stringValue(smtpError.command),
         smtpResponseCode: smtpError.responseCode,
