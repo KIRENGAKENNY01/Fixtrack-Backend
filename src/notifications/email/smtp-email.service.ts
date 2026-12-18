@@ -65,13 +65,7 @@ export class SmtpEmailService implements EmailService {
       });
 
       this.logger.log(
-        JSON.stringify({
-          event: 'smtp_send_succeeded',
-          host: this.host,
-          port,
-          secure,
-          recipientDomain: recipientDomain(message.to),
-        }),
+        `SMTP accepted an email for recipient domain ${recipientDomain(message.to) ?? 'unknown'} via ${this.host}:${port} (secure=${secure}).`,
       );
       return { status: 'sent', providerMessageId: info.messageId };
     } catch (error) {
@@ -84,29 +78,30 @@ export class SmtpEmailService implements EmailService {
         syscall?: unknown;
         message?: unknown;
       };
-      const details = {
-        event: 'smtp_send_failed',
-        host: this.host,
-        port,
-        secure,
-        recipientDomain: recipientDomain(message.to),
-        error: {
-          name: error instanceof Error ? error.name : typeof error,
-          message: redactAddresses(
-            stringValue(
-              smtpError.message ??
-                (error instanceof Error ? error.message : String(error)),
-            ),
+      const safeError = new Error(
+        redactAddresses(
+          stringValue(
+            smtpError.message ??
+              (error instanceof Error ? error.message : String(error)),
           ),
-          code: stringValue(smtpError.code),
-          command: stringValue(smtpError.command),
-          responseCode: smtpError.responseCode,
-          response: redactAddresses(stringValue(smtpError.response)),
-          errno: stringValue(smtpError.errno),
-          syscall: stringValue(smtpError.syscall),
-        },
-      };
-      this.logger.error(JSON.stringify(details));
+        ) ?? 'SMTP send failed',
+      );
+      safeError.name = error instanceof Error ? error.name : 'SmtpSendError';
+      Object.assign(safeError, {
+        smtpHost: this.host,
+        smtpPort: port,
+        smtpSecure: secure,
+        recipientDomain: recipientDomain(message.to),
+        smtpCode: stringValue(smtpError.code),
+        smtpCommand: stringValue(smtpError.command),
+        smtpResponseCode: smtpError.responseCode,
+        smtpResponse: redactAddresses(stringValue(smtpError.response)),
+        errno: stringValue(smtpError.errno),
+        syscall: stringValue(smtpError.syscall),
+      });
+      // ConsoleLogger serializes Error objects into its standard JSON `error`
+      // field, including safe SMTP properties attached above.
+      this.logger.error(safeError);
       throw error;
     }
   }

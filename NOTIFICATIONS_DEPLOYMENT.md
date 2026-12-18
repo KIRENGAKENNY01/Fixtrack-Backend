@@ -61,7 +61,7 @@ Set `DIRECT_URL` on the release/migration environment to the unpooled Neon conne
 
 - Configure the web service health check as `GET /`. This is a liveness check; successful application startup also requires a PostgreSQL connection.
 - Background workers have no HTTP listener. Check Render worker logs for `BullMQ notification worker started` and the sanitized Redis ready/unavailable messages.
-- API and worker Nest logs are JSON on stdout/stderr and are available in each Render service's **Logs** view independently of Observe. Search for `smtp_send_failed` for the SMTP transport's sanitized diagnostic fields; passwords, message content, and full email addresses are never logged.
+- API and worker Nest logs are JSON on stdout/stderr and are available in each Render service's **Logs** view independently of Observe. Search for `SmtpEmailService` and inspect `level: error` for SMTP failures. Nest's standard JSON `error` object includes sanitized SMTP diagnostic fields; passwords, message content, and full email addresses are never logged.
 - Check durable outcomes directly in Neon. Example queries:
 
 ```sql
