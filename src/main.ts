@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { ConsoleLogger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { configureApp } from './common/configure-app.js';
@@ -6,6 +7,8 @@ import { configureApp } from './common/configure-app.js';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
+    logger: new ConsoleLogger({ json: true }),
+    bufferLogs: true,
   });
 
   configureApp(app);

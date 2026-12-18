@@ -1,6 +1,34 @@
-import { ValidationPipe, type INestApplication } from '@nestjs/common';
+import { Logger, ValidationPipe, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config'; // to get environment variables
+import type { NextFunction, Request, Response } from 'express';
 import { requestAuditContextMiddleware } from './context/request-audit-context.js';
+
+const httpLogger = new Logger('HttpRequest');
+
+function requestLogMiddleware(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): void {
+  const startedAt = Date.now();
+  response.once('finish', () => {
+    const record = JSON.stringify({
+      event: 'http_request',
+      method: request.method,
+      path: request.path,
+      statusCode: response.statusCode,
+      durationMs: Date.now() - startedAt,
+    });
+    if (response.statusCode >= 500) {
+      httpLogger.error(record);
+    } else if (response.statusCode >= 400) {
+      httpLogger.warn(record);
+    } else {
+      httpLogger.log(record);
+    }
+  });
+  next();
+}
 
 function normalizeTrustedOrigin(value: string): string {
   let parsed: URL;
@@ -84,6 +112,10 @@ export function configureApp(app: INestApplication): void {
   app.enableCsrfProtection({
     trustedOrigins: Array.from(trustedOrigins),
   });
+
+  // Nest's ConsoleLogger writes JSON records to stdout/stderr; Render captures
+  // these independently of Observe. Log paths without query strings or bodies.
+  app.use(requestLogMiddleware);
 
   // Register after CSRF so no state-changing request can bypass the check by
   // being answered by application middleware first.

@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { ConsoleLogger, Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 
@@ -10,7 +10,10 @@ async function bootstrapNotificationWorker() {
   process.env.NOTIFICATIONS_QUEUE_DRIVER = 'bullmq';
   process.env.NOTIFICATIONS_WORKER_ENABLED = 'true';
 
-  const app = await NestFactory.createApplicationContext(AppModule);
+  const app = await NestFactory.createApplicationContext(AppModule, {
+    logger: new ConsoleLogger({ json: true }),
+    bufferLogs: true,
+  });
   app.enableShutdownHooks();
   new Logger('NotificationWorker').log('BullMQ notification worker started');
 }

@@ -55,8 +55,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   controllers: [AppController],
   providers: [
     AppService,
-    // Every route is authenticated and role-checked by default; @Public()
-    // opts individual routes out of authentication.
+    // Every route is authenticated and role-checked by default;
+    //  @Public() opts individual routes out of authentication.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
