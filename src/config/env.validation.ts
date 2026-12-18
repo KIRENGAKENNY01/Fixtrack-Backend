@@ -33,6 +33,9 @@ const DEFAULTS = {
   BCRYPT_SALT_ROUNDS: 12,
   SMTP_PORT: 587,
   SMTP_SECURE: false,
+  SMTP_CONNECTION_TIMEOUT_MS: 8000,
+  SMTP_GREETING_TIMEOUT_MS: 8000,
+  SMTP_SOCKET_TIMEOUT_MS: 10000,
   NOTIFICATIONS_SCHEDULER_ENABLED: true,
   NOTIFICATIONS_POLL_INTERVAL_MS: 5000,
   NOTIFICATIONS_MAX_ATTEMPTS: 5,
@@ -245,6 +248,24 @@ export class EnvironmentVariables {
   SMTP_PASSWORD?: string;
 
   @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(120000)
+  SMTP_CONNECTION_TIMEOUT_MS = 8000;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(120000)
+  SMTP_GREETING_TIMEOUT_MS = 8000;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(600000)
+  SMTP_SOCKET_TIMEOUT_MS = 10000;
+
+  @IsOptional()
   @IsString()
   MAIL_FROM?: string;
 
@@ -343,6 +364,9 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
     // ConfigModule hands over strings; numbers and booleans are converted here
     // so validation reports a bad value instead of accepting "false" as truthy.
     ...numberFromEnvironment(provided, 'SMTP_PORT'),
+    ...numberFromEnvironment(provided, 'SMTP_CONNECTION_TIMEOUT_MS'),
+    ...numberFromEnvironment(provided, 'SMTP_GREETING_TIMEOUT_MS'),
+    ...numberFromEnvironment(provided, 'SMTP_SOCKET_TIMEOUT_MS'),
     ...numberFromEnvironment(provided, 'NOTIFICATIONS_POLL_INTERVAL_MS'),
     ...numberFromEnvironment(provided, 'NOTIFICATIONS_MAX_ATTEMPTS'),
     ...numberFromEnvironment(provided, 'NOTIFICATIONS_RETRY_BASE_DELAY_MS'),

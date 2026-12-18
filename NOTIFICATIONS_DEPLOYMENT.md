@@ -47,6 +47,9 @@ Configure these on both Render services. Use Render environment groups if availa
 | `SMTP_HOST` | `smtp.gmail.com` |
 | `SMTP_PORT` | `587` |
 | `SMTP_SECURE` | `false` (STARTTLS on port 587) |
+| `SMTP_CONNECTION_TIMEOUT_MS` | `8000` (maximum time to establish the SMTP connection) |
+| `SMTP_GREETING_TIMEOUT_MS` | `8000` (maximum time to receive the SMTP greeting) |
+| `SMTP_SOCKET_TIMEOUT_MS` | `10000` (maximum socket inactivity during a send) |
 | `SMTP_USER` | Gmail mailbox address |
 | `SMTP_PASSWORD` | Gmail app password stored as a secret |
 | `MAIL_FROM` | Verified sender, e.g. `FixTrack <you@example.com>` |
