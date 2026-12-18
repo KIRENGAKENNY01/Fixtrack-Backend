@@ -3,6 +3,7 @@ import { MaintenanceCategory } from '../../common/enums/maintenance-category.enu
 import { MaintenancePriority } from '../../common/enums/maintenance-priority.enum.js';
 import { MaintenanceStatus } from '../../common/enums/maintenance-status.enum.js';
 import { UserRole } from '../../common/enums/user-role.enum.js';
+import { WorkOrderStatus } from '../../common/enums/work-order-status.enum.js';
 
 /** Documentation shapes only — the service returns Prisma projections. */
 
@@ -79,6 +80,17 @@ export class RequestCommentDto {
   createdAt!: Date;
 }
 
+export class RequestWorkOrderSummaryDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty({ enum: Object.values(WorkOrderStatus) })
+  status!: WorkOrderStatus;
+}
+
 export class MaintenanceRequestDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -118,6 +130,9 @@ export class MaintenanceRequestDto {
 
   @ApiProperty({ type: [MaintenanceImageDto] })
   images!: MaintenanceImageDto[];
+
+  @ApiProperty({ type: [RequestWorkOrderSummaryDto] })
+  workOrders!: RequestWorkOrderSummaryDto[];
 
   @ApiProperty({ format: 'date-time' })
   createdAt!: Date;

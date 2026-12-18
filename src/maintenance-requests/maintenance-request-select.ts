@@ -95,6 +95,7 @@ export const maintenanceRequestSelect = {
   assignedTechnician: { select: requestUserSummarySelect },
   building: { select: { id: true, name: true, code: true } },
   images: { select: maintenanceImageSelect, orderBy: { createdAt: 'asc' } },
+  workOrders: { select: { id: true, title: true, status: true }, orderBy: { createdAt: 'desc' } },
 } satisfies Prisma.MaintenanceRequestSelect;
 
 export type MaintenanceRequestDetail = Prisma.MaintenanceRequestGetPayload<{

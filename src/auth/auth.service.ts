@@ -292,6 +292,11 @@ export class AuthService {
     };
     const frontendUrl = this.configService.get<string>('FRONTEND_URL');
     if (!this.emailService?.configured || !frontendUrl) {
+      const missing = [
+        !this.emailService?.configured ? 'RESEND_API_KEY or MAIL_FROM' : null,
+        !frontendUrl ? 'FRONTEND_URL' : null,
+      ].filter(Boolean);
+      this.logger.error(`Password reset configuration missing ${missing.join(', ')}.`);
       throw new ServiceUnavailableException(
         'Password reset email delivery is not configured',
       );

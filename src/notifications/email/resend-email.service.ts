@@ -13,7 +13,11 @@ export class ResendEmailService implements EmailService {
     this.apiKey = configService.get<string>('RESEND_API_KEY');
     this.from = configService.get<string>('MAIL_FROM');
     if (!this.configured) {
-      this.logger.warn('Resend email is not configured. Set RESEND_API_KEY and MAIL_FROM.');
+      const missing = [
+        !this.apiKey ? 'RESEND_API_KEY' : null,
+        !this.from ? 'MAIL_FROM' : null,
+      ].filter(Boolean);
+      this.logger.warn(`Resend email is not configured. Missing ${missing.join(', ')}.`);
     }
   }
 
